@@ -4,6 +4,13 @@
 
 - Works in VS Code in the browser (github.dev, vscode.dev): everything but
   Build PDF and View PDF, which need LaTeX on your computer and say so there.
+- LaTeX (`.tex`) files get the editing help too: completion for labels
+  (also from `\input` files), `\cite` keys, macros and environments, hovers,
+  go to definition, the outline, reference checks in the main file,
+  auto-closing maths, Ctrl+B / Ctrl+I as `\textbf` / `\emph`, and Build PDF
+  with `latexmk` (a chapter with `% !TEX root = main.tex` builds the main
+  file). New setting `texmark.tex.support`: `auto` (the default) leaves `.tex`
+  files to LaTeX Workshop when it is installed.
 
 ## 0.1.1
 

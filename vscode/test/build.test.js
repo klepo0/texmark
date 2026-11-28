@@ -60,3 +60,20 @@ test('parseLog: Windows paths', () => {
   const ps = build.parseLog('C:\\Users\\k\\p\\.texmark\\heat.tex:7: Undefined control sequence.\n', 'heat.tex');
   assert.deepStrictEqual(ps.map((p) => p.line), [7]);
 });
+
+test('plan: a .tex file is compiled where it is, its output in the build folder', () => {
+  const tex = path.resolve('/work/paper/main.tex');
+  const p = build.plan({ tmdPath: tex, tool: 'latexmk' });
+  assert.strictEqual(p.texPath, tex);
+  assert.strictEqual(p.jobname, 'main');
+  assert.strictEqual(p.pdfPath, path.join(path.dirname(tex), '.texmark', 'main.pdf'));
+  assert.strictEqual(p.steps[0].args[p.steps[0].args.length - 1], 'main.tex');
+});
+
+test('texRoot and isMainTex', () => {
+  assert.strictEqual(build.texRoot('% !TEX root = ../main.tex\n\\section{A}'), '../main.tex');
+  assert.strictEqual(build.texRoot('%!TeX root=main.tex'), 'main.tex');
+  assert.strictEqual(build.texRoot('\\section{A}'), null);
+  assert.ok(build.isMainTex('% x\n\\documentclass{article}'));
+  assert.ok(!build.isMainTex('% \\documentclass{article}\n\\section{A}'));
+});

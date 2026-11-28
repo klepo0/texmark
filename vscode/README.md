@@ -48,12 +48,43 @@ working anywhere.
 - **Ctrl+B** and **Ctrl+I** toggle `**bold**` and `*italic*`; with nothing
   selected, backspace between the marks removes both.
 
+## LaTeX (.tex) files
+
+Most of this works in ordinary LaTeX files too, with no TeXmark syntax
+involved:
+
+- **Completion**: labels in `\ref{`, `\cref{`, `\eqref{` (also those of the
+  files the document `\input`s or `\include`s), `.bib` keys in `\cite{`
+  (from `\bibliography{…}` or `\addbibresource{…}`), your macros and common
+  commands after `\`, environments with their `\end` after `\begin{`.
+- **Hover and go to definition** for labels, citations and macros.
+- **Outline, breadcrumbs and folding** by `\section` and by theorem-like
+  environments (including your own `\newtheorem`s).
+- **Reference checks** in the main file (the one with `\documentclass`):
+  `\ref{…}` to missing labels and `\cite{…}` keys missing from the `.bib`.
+- **Auto-closing maths**, as in `.tmd` files.
+- **Ctrl+B** and **Ctrl+I** toggle `\textbf{…}` and `\emph{…}`.
+- **Build PDF** (Ctrl+Alt+B) runs `latexmk` on the file itself, with errors
+  on its lines and the PDF next to it. In a chapter file, put
+  `% !TEX root = main.tex` on the first line and Build PDF builds the main
+  file. **View PDF** is Ctrl+Alt+V.
+
+The TeXmark-only parts stay out of `.tex` files: no `@label` or `[@cite]`
+completion, no `:::` blocks and none of the TeXmark snippets. The live preview
+of `.tex` files comes from TeXglass, as for `.tmd`.
+
+[LaTeX Workshop](https://marketplace.visualstudio.com/items?itemName=James-Yu.latex-workshop)
+does all this for `.tex` files already, so by default TeXmark leaves `.tex`
+files alone when LaTeX Workshop is installed. `texmark.tex.support` changes
+that: `on` always, `off` never.
+
 ## Settings
 
 Every automatic feature can be turned off or adjusted.
 
 | Setting | Default | |
 | --- | --- | --- |
+| `texmark.tex.support` | `auto` | help with `.tex` files too; `auto` is on unless LaTeX Workshop is installed, or `on`, `off` |
 | `texmark.autoClose.enabled` | `true` | close maths delimiters as you type |
 | `texmark.autoClose.pairs` | `$`, `$$`, `\(`, `\[` | opener → closer; add your own or remove one |
 | `texmark.completion.labels` | `true` | labels after `@` and in `\ref{…}` |
@@ -70,12 +101,12 @@ Every automatic feature can be turned off or adjusted.
 | `texmark.hover.enabled` | `true` | hovers on labels, citations and macros |
 | `texmark.lint.references` | `true` | underline references to missing labels |
 | `texmark.lint.citations` | `true` | underline citations missing from the `.bib` |
-| `texmark.shortcuts.bold` | `true` | Ctrl+B toggles bold |
-| `texmark.shortcuts.italic` | `true` | Ctrl+I toggles italic (turn off to keep Ctrl+I for inline chat) |
+| `texmark.shortcuts.bold` | `true` | Ctrl+B toggles bold (`\textbf` in `.tex`) |
+| `texmark.shortcuts.italic` | `true` | Ctrl+I toggles italic (`\emph` in `.tex`; turn off to keep Ctrl+I for inline chat) |
 | `texmark.build.tool` | `latexmk` | `engine` runs the engine, BibTeX, then the engine twice (no Perl needed) |
 | `texmark.build.engine` | `pdflatex` | or `xelatex`, `lualatex` |
-| `texmark.build.outDir` | `.texmark` | build folder, relative to the `.tmd` file |
-| `texmark.build.copyPdfNextToSource` | `true` | put `paper.pdf` next to `paper.tmd` |
+| `texmark.build.outDir` | `.texmark` | build folder, relative to the `.tmd` or `.tex` file |
+| `texmark.build.copyPdfNextToSource` | `true` | put `paper.pdf` next to `paper.tmd` (or `paper.tex`) |
 | `texmark.build.onSave` | `false` | build every time you save |
 | `texmark.build.openPdf` | `false` | open the PDF after a build |
 | `texmark.pdf.viewer` | `auto` | a VS Code tab when a PDF viewer extension is installed, else the system viewer |
@@ -91,7 +122,8 @@ in github.dev, then install TeXmark from the Extensions view as usual.
 Everything except building works there: colours, snippets, completion
 (including `.bib` keys), hovers, the outline, reference checks, Ctrl+B /
 Ctrl+I, Convert to .tex (the `.tex` file shows up as a change to commit), and
-the live preview through TeXglass, which runs in the browser too.
+the live preview through TeXglass, which runs in the browser too. The same
+goes for `.tex` files.
 
 Build PDF and View PDF run LaTeX on your computer, so they are not in the
 menus there; from the Command Palette they explain this and offer the preview

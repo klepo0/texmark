@@ -166,6 +166,84 @@ exports.run = async function () {
     assert.ok(fs.existsSync(tex));
     assert.match(fs.readFileSync(tex, 'utf8'), /\\begin\{theorem\}\[Convergence\]\\label\{thm:main\}/);
   });
+  // ---- ordinary LaTeX files (texmark.tex.support "auto"; LaTeX Workshop is not installed here)
+  const tdoc = await vscode.workspace.openTextDocument(path.join(WS, 'main.tex'));
+  const ted = await vscode.window.showTextDocument(tdoc);
+  await sleep(1200);
+  const ttext = tdoc.getText();
+  const tpos = (needle, extra = 0) => tdoc.positionAt(ttext.indexOf(needle) + extra);
+  const tlabels = async (p, trig) => (await vscode.commands.executeCommand('vscode.executeCompletionItemProvider', tdoc.uri, p, trig)).items.map((i) => typeof i.label === 'string' ? i.label : i.label.label);
+  await check('.tex: language id latex', () => assert.strictEqual(tdoc.languageId, 'latex'));
+  await check('.tex: \\cref{ completes labels, also from \\input files', async () => {
+    const ls = await tlabels(tpos('\\cref{thm:main}', 6), '{');
+    for (const k of ['thm:main', 'sec:intro', 'lem:energy', 'sec:est']) assert.ok(ls.includes(k), k + ' in ' + ls.join(','));
+  });
+  await check('.tex: \\cite{ completes bib keys', async () => {
+    const ls = await tlabels(tpos('\\cite{evans2010}', 6), '{');
+    assert.ok(ls.includes('evans2010'), ls.join(','));
+  });
+  await check('.tex: macros, no TeXmark snippets, @ is plain', async () => {
+    const ls = await tlabels(tpos('\\R$', 1), '\\');
+    assert.ok(ls.includes('\\R') && ls.includes('\\frac'), 'macros');
+    const sn = await vscode.commands.executeCommand('vscode.executeCompletionItemProvider', tdoc.uri, new vscode.Position(tdoc.lineCount - 1, 0));
+    assert.ok(!sn.items.some((i) => i.kind === vscode.CompletionItemKind.Snippet && (i.label.label || i.label) === 'thm'), 'no snippets');
+    await ted.edit((e) => e.insert(new vscode.Position(tdoc.lineCount - 1, 0), 'mail @\n'));
+    const at = await vscode.commands.executeCommand('vscode.executeCompletionItemProvider', tdoc.uri, new vscode.Position(tdoc.lineCount - 2, 6), '@');
+    assert.ok(!at.items.some((i) => (i.label.label || i.label) === 'thm:main'), '@ gives no labels');
+    await vscode.commands.executeCommand('undo');
+  });
+  await check('.tex: hover and go to definition across files', async () => {
+    const hs = await vscode.commands.executeCommand('vscode.executeHoverProvider', tdoc.uri, tpos('\\cref{thm:main}', 8));
+    assert.match(hs.map((h) => h.contents.map((c) => c.value || c).join('\n')).join('\n'), /Theorem/);
+    const ds = await vscode.commands.executeCommand('vscode.executeDefinitionProvider', tdoc.uri, tpos('\\cite{evans2010}', 8));
+    assert.match((ds[0].uri || ds[0].targetUri).path, /refs\.bib$/);
+  });
+  await check('.tex: outline', async () => {
+    const ss = await vscode.commands.executeCommand('vscode.executeDocumentSymbolProvider', tdoc.uri);
+    assert.deepStrictEqual(ss.map((s) => s.name), ['Introduction']);
+    assert.deepStrictEqual(ss[0].children.map((s) => s.name), ['Theorem (Decay)']);
+  });
+  await check('.tex: missing \\ref and \\cite warned in the main file, not in a chapter', async () => {
+    await ted.edit((e) => e.insert(new vscode.Position(tdoc.lineCount - 1, 0), 'See \\ref{thm:nope} and \\cite{nokey}.\n'));
+    await sleep(1200);
+    const ds = vscode.languages.getDiagnostics(tdoc.uri).map((d) => d.message);
+    assert.ok(ds.some((m) => /thm:nope/.test(m)) && ds.some((m) => /nokey/.test(m)), ds.join('|'));
+    assert.ok(!ds.some((m) => /thm:main|lem:energy|evans/.test(m)), ds.join('|'));
+    await vscode.commands.executeCommand('undo');
+    const ch = await vscode.workspace.openTextDocument(path.join(WS, 'chapter.tex'));
+    await vscode.window.showTextDocument(ch);
+    await sleep(1000);
+    assert.deepStrictEqual(vscode.languages.getDiagnostics(ch.uri).filter((d) => d.source === 'TeXmark').map((d) => d.message), []);
+    await vscode.window.showTextDocument(tdoc);
+  });
+  await check('.tex: Ctrl+B / Ctrl+I give \\textbf and \\emph, $ closes', async () => {
+    const d = await vscode.workspace.openTextDocument({ language: 'latex', content: 'word\n' });
+    const e2 = await vscode.window.showTextDocument(d);
+    await sleep(400);
+    e2.selection = new vscode.Selection(0, 0, 0, 4);
+    await vscode.commands.executeCommand('texmark.toggleBold');
+    assert.strictEqual(d.lineAt(0).text, '\\textbf{word}');
+    e2.selection = new vscode.Selection(0, 8, 0, 12);
+    await vscode.commands.executeCommand('texmark.toggleBold');
+    assert.strictEqual(d.lineAt(0).text, 'word');
+    await vscode.commands.executeCommand('texmark.toggleItalic');
+    assert.strictEqual(d.lineAt(0).text, '\\emph{word}');
+    e2.selection = new vscode.Selection(1, 0, 1, 0);
+    await vscode.commands.executeCommand('type', { text: '$' });
+    await sleep(150);
+    assert.strictEqual(d.lineAt(1).text, '$$');
+  });
+  await check('.tex: texmark.tex.support "off" leaves .tex files alone', async () => {
+    const c = vscode.workspace.getConfiguration('texmark');
+    await c.update('tex.support', 'off', vscode.ConfigurationTarget.Global);
+    try {
+      await vscode.window.showTextDocument(tdoc);
+      const ls = await tlabels(tpos('\\cref{thm:main}', 6), '{');
+      assert.ok(!ls.includes('lem:energy'), ls.join(','));
+    } finally {
+      await c.update('tex.support', undefined, vscode.ConfigurationTarget.Global);
+    }
+  });
   const hasTeX = require('child_process').spawnSync('latexmk', ['-v']).status === 0;
   if (hasTeX) {
     await check('build PDF', async () => {
@@ -183,6 +261,11 @@ exports.run = async function () {
       assert.ok(ds.length, 'no diagnostics');
       assert.strictEqual(ds[0].range.start.line, 4, ds.map((d) => d.range.start.line + ':' + d.message).join('|'));
       assert.match(ds[0].message, /undefinedmacro/);
+    });
+    await check('.tex: build PDF from a chapter builds its !TEX root', async () => {
+      const pdf = await vscode.commands.executeCommand('texmark.build', vscode.Uri.file(path.join(WS, 'chapter.tex')));
+      assert.ok(pdf && /main\.pdf$/.test(pdf.fsPath), 'pdf ' + (pdf && pdf.fsPath));
+      assert.ok(fs.existsSync(path.join(WS, 'main.pdf')));
     });
   } else results.push('SKIP build (no latexmk)');
   fs.writeFileSync(path.join(WS, 'results.txt'), results.join('\n') + '\n');

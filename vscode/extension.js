@@ -2,6 +2,8 @@
 // TeXmark for VS Code: the .tmd language (colours, snippets, completion, outline,
 // go to definition, hovers, reference checks), Convert to .tex, Build PDF with
 // the reader's LaTeX, and a live preview through the TeXglass extension.
+// Ordinary LaTeX (.tex) files get the same editing help and Build PDF too
+// (texmark.tex.support), without the TeXmark-only syntax (@refs, :::, snippets).
 
 const vscode = require('vscode');
 const path = require('path');
@@ -14,10 +16,24 @@ let TeXmark;
 try { TeXmark = require('./lib/texmark.js'); } catch { TeXmark = require('../texmark.js'); }
 
 const LANG = 'texmark';
-const SELECTOR = [{ language: LANG }];
+const SELECTOR = [{ language: LANG }, { language: 'latex' }];
 const TEXGLASS_ID = 'klepo1.texglass';
-const isTmd = (doc) => !!doc && (doc.languageId === LANG || /\.tmd$/i.test(doc.fileName));
 const cfg = () => vscode.workspace.getConfiguration('texmark');
+const isTmd = (doc) => !!doc && (doc.languageId === LANG || /\.tmd$/i.test(doc.fileName));
+const LATEX_WORKSHOP_ID = 'James-Yu.latex-workshop';
+/** Whether TeXmark helps with .tex files: texmark.tex.support, where "auto" leaves them to LaTeX Workshop when it is installed. */
+function texActive() {
+  const v = cfg().get('tex.support', 'auto');
+  if (v === 'on' || v === true) return true;
+  if (v === 'off' || v === false) return false;
+  return !vscode.extensions.getExtension(LATEX_WORKSHOP_ID);
+}
+/** A LaTeX file TeXmark helps with. */
+const isTex = (doc) => !!doc && !isTmd(doc) && (doc.languageId === 'latex' || /\.tex$/i.test(doc.fileName)) && texActive();
+const isOurs = (doc) => isTmd(doc) || isTex(doc);
+const isTexUri = (uri) => /\.tex$/i.test(uri.path);
+/** paper.tmd or paper.tex -> paper.<ext> next to it. */
+const sibling = (uri, ext) => uri.with({ path: uri.path.replace(/\.(tmd|tex)$/i, '') + ext });
 // True in the browser build (dist/web.js, for github.dev and vscode.dev), where
 // there is no LaTeX to run: Build PDF and View PDF explain that instead.
 const WEB = typeof TEXMARK_WEB !== 'undefined' && TEXMARK_WEB;
@@ -77,6 +93,31 @@ async function allMacros(doc) {
   return out;
 }
 
+/**
+ * Labels of the document, each with its uri. A LaTeX file also gets the labels
+ * of the files it \input or \includes (two levels down).
+ */
+async function allLabels(doc) {
+  const text = doc.getText();
+  const out = scan.labels(text).map((l) => ({ ...l, uri: doc.uri }));
+  if (!isTex(doc)) return out;
+  const seen = new Set([doc.uri.toString()]);
+  const visit = async (src, depth) => {
+    for (const f of scan.macroFiles(src)) {
+      if (!/\.tex$/i.test(f)) continue;
+      const file = await readNear(doc, f);
+      if (!file || seen.has(file.uri.toString())) continue;
+      seen.add(file.uri.toString());
+      out.push(...scan.labels(file.text).map((l) => ({ ...l, uri: file.uri, lineText: file.text.split(/\r?\n/)[l.line] })));
+      if (depth < 2) await visit(file.text, depth + 1);
+    }
+  };
+  await visit(text, 1);
+  return out;
+}
+
+const lineOf = (doc, l) => (l.uri.toString() === doc.uri.toString() ? doc.lineAt(l.line).text : l.lineText || '');
+
 // ------------------------------------------------------------- completion
 
 function rangeFrom(position, start) {
@@ -94,22 +135,27 @@ function inFrontMatter(doc, position) {
 
 const completion = {
   async provideCompletionItems(doc, position) {
+    const tex = isTex(doc);
+    if (!tex && !isTmd(doc)) return undefined;
     const before = doc.lineAt(position.line).text.slice(0, position.character);
-    const front = inFrontMatter(doc, position);
-    const ctx = scan.completionContext(before, { inFrontMatter: front });
+    const front = !tex && inFrontMatter(doc, position);
+    const ctx = scan.completionContext(before, { inFrontMatter: front, tex });
     const on = (k) => cfg().get('completion.' + k, true);
-    if (!ctx) return front || !on('snippets') ? undefined : snippetItems(before, position);
+    // The snippets write TeXmark (::: theorem, $$ … $$), so not in .tex files.
+    if (!ctx) return front || tex || !on('snippets') ? undefined : snippetItems(before, position);
     const range = rangeFrom(position, ctx.start);
     const items = [];
     const text = doc.getText();
 
     if ((ctx.type === 'label' && on('labels')) || (ctx.type === 'cite' && on('labels') && on('citations'))) {
-      for (const l of scan.labels(text)) {
+      for (const l of await allLabels(doc)) {
         const it = new vscode.CompletionItem(l.name, vscode.CompletionItemKind.Reference);
         it.range = range;
         it.detail = l.kindName + (l.title ? ' · ' + l.title : '');
-        it.documentation = new vscode.MarkdownString().appendCodeblock(doc.lineAt(l.line).text, LANG);
-        it.sortText = (ctx.type === 'cite' ? '1' : '0') + String(l.line).padStart(6, '0');
+        it.documentation = new vscode.MarkdownString().appendCodeblock(lineOf(doc, l), doc.languageId);
+        if (l.uri.toString() !== doc.uri.toString()) it.documentation.appendMarkdown('in ' + path.basename(l.uri.path));
+        // This file's labels first, in order, then those of the files it inputs.
+        it.sortText = (ctx.type === 'cite' ? '1' : '0') + (l.uri.toString() === doc.uri.toString() ? '0' : '1') + String(l.line).padStart(6, '0');
         items.push(it);
       }
     }
@@ -292,17 +338,18 @@ function keyAt(doc, position) {
   const word = doc.getText(range);
   const before = line.slice(0, range.start.character);
   if (word.startsWith('\\')) return { key: word.slice(1), kind: 'macro', range };
-  const ctx = scan.completionContext(before);
+  const ctx = scan.completionContext(before, { tex: isTex(doc) });
   if (ctx && (ctx.type === 'label' || ctx.type === 'cite') && ctx.prefix === '') {
     if (!KEY.test(word)) return null;
     return { key: word, kind: ctx.type === 'cite' ? 'either' : 'label', range };
   }
-  if (/\{#$/.test(before)) return { key: word, kind: 'label', range };
+  if (/\{#$/.test(before) || /\\label\s*\{$/.test(before)) return { key: word, kind: 'label', range };
   return null;
 }
 
 const definition = {
   async provideDefinition(doc, position) {
+    if (!isOurs(doc)) return undefined;
     const at = keyAt(doc, position);
     if (!at) return undefined;
     if (at.kind === 'macro') {
@@ -311,8 +358,8 @@ const definition = {
       if (m.uri.toString() === doc.uri.toString()) return new vscode.Location(doc.uri, new vscode.Position(m.line, 0));
       return new vscode.Location(m.uri, new vscode.Position(m.line, 0));
     }
-    const l = scan.labels(doc.getText()).find((x) => x.name === at.key);
-    if (l) return new vscode.Location(doc.uri, new vscode.Position(l.line, l.character));
+    const l = (await allLabels(doc)).find((x) => x.name === at.key);
+    if (l) return new vscode.Location(l.uri, new vscode.Position(l.line, l.character));
     if (at.kind !== 'label') {
       const e = (await bibEntries(doc)).find((x) => x.key === at.key);
       if (e) {
@@ -327,7 +374,7 @@ const definition = {
 
 const hover = {
   async provideHover(doc, position) {
-    if (!cfg().get('hover.enabled', true)) return undefined;
+    if (!isOurs(doc) || !cfg().get('hover.enabled', true)) return undefined;
     const at = keyAt(doc, position);
     if (!at) return undefined;
     if (at.kind === 'macro') {
@@ -337,16 +384,19 @@ const hover = {
       md.appendCodeblock('\\' + m.name + (m.args ? '  (' + m.args + ' argument' + (m.args > 1 ? 's' : '') + ')' : '') + (m.definition ? '  →  ' + m.definition : ''), 'latex');
       return new vscode.Hover(md, at.range);
     }
-    const l = scan.labels(doc.getText()).find((x) => x.name === at.key);
+    const l = (await allLabels(doc)).find((x) => x.name === at.key);
     if (l) {
-      const md = new vscode.MarkdownString('**' + l.kindName + '**' + (l.title && l.kind !== 'equation' ? ' · ' + l.title : '') + ' · line ' + (l.line + 1));
+      const here = l.uri.toString() === doc.uri.toString();
+      const md = new vscode.MarkdownString('**' + l.kindName + '**' + (l.title && l.kind !== 'equation' ? ' · ' + l.title : '')
+        + ' · ' + (here ? '' : path.basename(l.uri.path) + ' ') + 'line ' + (l.line + 1));
       const lines = [];
-      for (let i = l.line; i < Math.min(doc.lineCount, l.line + 6); i++) {
+      if (!here) lines.push(l.lineText || '');
+      for (let i = l.line; here && i < Math.min(doc.lineCount, l.line + 6); i++) {
         const t = doc.lineAt(i).text;
-        if (i > l.line && (/^\s*:::\s*$/.test(t) || !t.trim())) break;
+        if (i > l.line && (/^\s*:::\s*$/.test(t) || /^\s*\\end\s*\{/.test(t) || !t.trim())) break;
         lines.push(t);
       }
-      md.appendCodeblock(lines.join('\n'), LANG);
+      md.appendCodeblock(lines.join('\n'), doc.languageId);
       return new vscode.Hover(md, at.range);
     }
     if (at.kind !== 'label') {
@@ -376,12 +426,15 @@ const symbols = {
       s.children = n.children.map(toSymbol);
       return s;
     };
-    return scan.outline(doc.getText()).map(toSymbol);
+    if (!isOurs(doc)) return undefined;
+    return (isTex(doc) ? scan.outlineTex(doc.getText()) : scan.outline(doc.getText())).map(toSymbol);
   },
 };
 
 const folding = {
   provideFoldingRanges(doc) {
+    if (!isOurs(doc)) return undefined;
+    const tex = isTex(doc);
     const out = [];
     const walk = (nodes) => {
       for (const n of nodes) {
@@ -392,7 +445,8 @@ const folding = {
         walk(n.children);
       }
     };
-    walk(scan.outline(doc.getText()));
+    walk(tex ? scan.outlineTex(doc.getText()) : scan.outline(doc.getText()));
+    if (tex) return out;
     const ls = scan.lines(doc.getText());
     let start = null, open = null;
     for (const l of ls) {
@@ -415,11 +469,15 @@ const folding = {
 const lint = vscode.languages.createDiagnosticCollection('texmark');
 
 async function checkReferences(doc) {
-  if (!isTmd(doc)) return;
+  if (!isOurs(doc)) { lint.delete(doc.uri); return; }
+  const tex = isTex(doc);
+  // A .tex file without \documentclass is part of a bigger document whose
+  // labels and .bib files live elsewhere: no checks there.
+  if (tex && !/^[^%\n]*\\documentclass/m.test(doc.getText())) { lint.delete(doc.uri); return; }
   const lintRefs = cfg().get('lint.references', true), lintCites = cfg().get('lint.citations', true);
   if (!lintRefs && !lintCites) { lint.delete(doc.uri); return; }
   const text = doc.getText();
-  const labels = new Set(scan.labels(text).map((l) => l.name));
+  const labels = new Set((await allLabels(doc)).map((l) => l.name));
   const bibs = scan.bibFiles(text);
   let keys = null;
   if (bibs.length) {
@@ -432,9 +490,25 @@ async function checkReferences(doc) {
   const diags = [];
   for (const { text: raw, kind, line } of scan.lines(text)) {
     if (kind !== 'body') continue;
-    const s = raw.replace(/(^|[^\\0-9])%.*$/, '$1').replace(/(`+)[^`]*?\1/g, (m) => ' '.repeat(m.length));
+    const noComment = raw.replace(/(^|[^\\0-9])%.*$/, '$1');
+    // `code` is TeXmark; in LaTeX `` opens a quotation.
+    const s = tex ? noComment : noComment.replace(/(`+)[^`]*?\1/g, (m) => ' '.repeat(m.length));
     const masked = s.replace(/\$\$[^$]*\$\$|\$[^$\s][^$]*\$/g, (m) => ' '.repeat(m.length));
     let m;
+    // \cite{a, b}, \citep[p. 3]{a} …
+    const texCite = /\\(?:[a-z]*cite[a-z]*\*?|nocite|Cite[a-z]*)\s*(?:\[[^\]]*\]\s*)*\{([^}]*)\}/g;
+    while (keys && (m = texCite.exec(s))) {
+      let col = m.index + m[0].lastIndexOf('{') + 1;
+      for (const part of m[1].split(',')) {
+        const key = part.trim();
+        if (lintCites && key && key !== '*' && !keys.has(key)) diags.push(warn(line, col + part.indexOf(key), key.length, `No entry "${key}" in ${bibs.join(', ')}.`));
+        col += part.length + 1;
+      }
+    }
+    if (tex) {
+      checkTexRefs(masked, line, labels, lintRefs, diags, 'in this file or the files it inputs');
+      continue;
+    }
     // [@key; @other]: citations, or references when the key is a label.
     const cite = /\[([^\[\]]*?(?<![\w\\@])@[^\[\]]*)\]/g;
     const inCite = [];
@@ -457,17 +531,23 @@ async function checkReferences(doc) {
       if (labels.has(key) || !key.includes(':')) continue;
       if (lintRefs) diags.push(warn(line, m.index + 1, key.length, `No label "${key}" in this file.`));
     }
-    const tex = /\\(?:[cC]ref|ref|eqref|autoref|pageref|nameref)\s*\{([^}]*)\}/g;
-    while ((m = tex.exec(masked))) {
-      let col = m.index + m[0].indexOf('{') + 1;
-      for (const part of m[1].split(',')) {
-        const key = part.trim();
-        if (lintRefs && key && !labels.has(key)) diags.push(warn(line, col + part.indexOf(key), key.length, `No label "${key}" in this file.`));
-        col += part.length + 1;
-      }
-    }
+    checkTexRefs(masked, line, labels, lintRefs, diags, 'in this file');
   }
   lint.set(doc.uri, diags);
+}
+
+/** \ref{…}, \cref{a,b} … to labels that are not defined. */
+function checkTexRefs(masked, line, labels, lintRefs, diags, where) {
+  const re = /\\(?:[cC]ref|ref|eqref|autoref|pageref|nameref|[cC]pageref|labelcref)\s*\{([^}]*)\}/g;
+  let m;
+  while ((m = re.exec(masked))) {
+    let col = m.index + m[0].indexOf('{') + 1;
+    for (const part of m[1].split(',')) {
+      const key = part.trim();
+      if (lintRefs && key && !labels.has(key)) diags.push(warn(line, col + part.indexOf(key), key.length, `No label "${key}" ${where}.`));
+      col += part.length + 1;
+    }
+  }
 }
 
 function warn(line, col, len, message) {
@@ -481,7 +561,7 @@ function warn(line, col, len, message) {
 function targetUri(arg) {
   if (arg instanceof vscode.Uri) return arg;
   const ed = vscode.window.activeTextEditor;
-  if (ed && isTmd(ed.document)) return ed.document.uri;
+  if (ed && isOurs(ed.document)) return ed.document.uri;
   return null;
 }
 
@@ -496,7 +576,7 @@ async function exists(uri) {
 
 async function convertToTex(arg) {
   const uri = targetUri(arg);
-  if (!uri) { vscode.window.showInformationMessage('Open a TeXmark (.tmd) file to convert it to .tex.'); return null; }
+  if (!uri || isTexUri(uri)) { vscode.window.showInformationMessage('Open a TeXmark (.tmd) file to convert it to .tex.'); return null; }
   const target = uri.with({ path: uri.path.replace(/\.tmd$/i, '') + '.tex' });
   const name = path.basename(target.path);
   if (await exists(target)) {
@@ -565,25 +645,44 @@ function runStep(step, token) {
 async function buildPdf(arg, opts) {
   opts = opts || {};
   const uri = targetUri(arg);
-  if (!uri) { vscode.window.showInformationMessage('Open a TeXmark (.tmd) file to build it.'); return null; }
+  if (!uri) { vscode.window.showInformationMessage('Open a TeXmark (.tmd) or LaTeX (.tex) file to build it.'); return null; }
   if (WEB || uri.scheme !== 'file') return opts.onSave ? null : needsDesktop(uri);
   const open = vscode.workspace.textDocuments.find((d) => d.uri.toString() === uri.toString());
   if (open && open.isDirty) await open.save();
   if (running) { running.cancel(); await running.done; }
 
   const c = cfg();
-  const text = await sourceText(uri);
-  const result = TeXmark.convert(text, { compact: true });
+  let text = await sourceText(uri);
+  const isTexFile = isTexUri(uri);
+  if (isTexFile) {
+    // A chapter file builds its main file: "% !TEX root = main.tex" at the top.
+    const root = opts.viaRoot ? null : build.texRoot(text);
+    if (root) {
+      const main = vscode.Uri.joinPath(uri, '..', root);
+      if (!(await exists(main))) { vscode.window.showErrorMessage(`The !TEX root of ${path.basename(uri.path)}, ${root}, was not found.`); return null; }
+      if (main.toString() !== uri.toString()) {
+        const m = vscode.workspace.textDocuments.find((d) => d.uri.toString() === main.toString());
+        if (m && m.isDirty) await m.save();
+        return buildPdf(main, { ...opts, viaRoot: true });
+      }
+    }
+    if (!build.isMainTex(text)) {
+      if (!opts.onSave) vscode.window.showInformationMessage(`${path.basename(uri.path)} has no \\documentclass, so it is part of a bigger document. Build the main file, or put "% !TEX root = main.tex" on its first line.`);
+      return null;
+    }
+  }
+  const result = isTexFile ? null : TeXmark.convert(text, { compact: true });
   const p = build.plan({
     tmdPath: uri.fsPath,
     outDir: c.get('build.outDir', '.texmark'),
     tool: c.get('build.tool', 'latexmk'),
     engine: c.get('build.engine', 'pdflatex'),
-    hasBib: !!(result.meta.bib || result.meta.bibliography) || /\\bibliography\s*\{/.test(text),
+    hasBib: (result && !!(result.meta.bib || result.meta.bibliography)) || /\\(bibliography|addbibresource)\s*(\[[^\]]*\])?\s*\{/.test(text),
   });
   const outDirUri = vscode.Uri.file(p.outDir);
   await vscode.workspace.fs.createDirectory(outDirUri);
-  await vscode.workspace.fs.writeFile(vscode.Uri.file(p.texPath), new TextEncoder().encode(result.latex));
+  // A .tex file is built where it is; a .tmd file is converted into the build folder first.
+  if (!isTexFile) await vscode.workspace.fs.writeFile(vscode.Uri.file(p.texPath), new TextEncoder().encode(result.latex));
 
   if (!output) output = vscode.window.createOutputChannel('TeXmark');
   output.clear();
@@ -645,7 +744,7 @@ async function buildPdf(arg, opts) {
   }
   let finalPdf = pdf;
   if (c.get('build.copyPdfNextToSource', true)) {
-    finalPdf = uri.with({ path: uri.path.replace(/\.tmd$/i, '') + '.pdf' });
+    finalPdf = sibling(uri, '.pdf');
     try { await vscode.workspace.fs.copy(pdf, finalPdf, { overwrite: true }); } catch (e) {
       log('Could not copy the PDF next to the source (is it open in a PDF viewer that locks it?): ' + e.message);
       finalPdf = pdf;
@@ -665,7 +764,13 @@ async function buildPdf(arg, opts) {
 }
 
 async function pdfFor(uri) {
-  const next = uri.with({ path: uri.path.replace(/\.tmd$/i, '') + '.pdf' });
+  let main = uri;
+  if (isTexUri(uri)) {
+    const root = build.texRoot(await sourceText(uri));
+    if (root) main = vscode.Uri.joinPath(uri, '..', root);
+  }
+  uri = main;
+  const next = sibling(uri, '.pdf');
   if (await exists(next)) return next;
   const p = build.plan({ tmdPath: uri.fsPath, outDir: cfg().get('build.outDir', '.texmark') });
   const inBuild = vscode.Uri.file(p.pdfPath);
@@ -729,6 +834,35 @@ async function toggleWrap(mark) {
   }
 }
 
+/** In LaTeX: wraps the selection in \\name{…}, or unwraps it when it is already wrapped. */
+async function toggleCommand(name) {
+  const ed = vscode.window.activeTextEditor;
+  if (!ed) return;
+  const doc = ed.document;
+  const open = '\\' + name + '{';
+  const full = doc.getText();
+  const next = [];
+  await ed.edit((e) => {
+    for (const sel of ed.selections) {
+      let range = sel;
+      if (sel.isEmpty) range = doc.getWordRangeAtPosition(sel.active) || sel;
+      const t = doc.getText(range);
+      const a = doc.offsetAt(range.start), b = doc.offsetAt(range.end);
+      if (t.startsWith(open) && t.endsWith('}')) {
+        e.replace(range, t.slice(open.length, -1));
+      } else if (full.slice(a - open.length, a) === open && full[b] === '}') {
+        e.delete(new vscode.Range(doc.positionAt(b), doc.positionAt(b + 1)));
+        e.delete(new vscode.Range(doc.positionAt(a - open.length), doc.positionAt(a)));
+      } else {
+        e.replace(range, open + t + '}');
+        if (!t) next.push(range.start.translate(0, open.length));
+      }
+    }
+  });
+  // Nothing selected and no word: the cursor goes inside the braces.
+  if (next.length && next.length === ed.selections.length) ed.selections = next.map((p) => new vscode.Selection(p, p));
+}
+
 // ------------------------------------------------------------ auto-closing
 
 const pendingClose = new Map(); // document uri -> { line, ...autoclose pending }
@@ -742,7 +876,7 @@ function autoClosePairs() {
 }
 
 async function onTyped(e) {
-  if (applying || !isTmd(e.document) || e.contentChanges.length !== 1) return;
+  if (applying || !isOurs(e.document) || e.contentChanges.length !== 1) return;
   if (e.reason) { pendingClose.delete(e.document.uri.toString()); return; } // undo or redo
   const ed = vscode.window.activeTextEditor;
   if (!ed || ed.document !== e.document || ed.selections.length !== 1) return;
@@ -835,12 +969,13 @@ function activate(context) {
   sub(vscode.commands.registerCommand('texmark.build', (u) => buildPdf(u)));
   sub(vscode.commands.registerCommand('texmark.viewPdf', viewPdf));
   sub(vscode.commands.registerCommand('texmark.preview', preview));
-  sub(vscode.commands.registerCommand('texmark.toggleBold', () => toggleWrap('**')));
-  sub(vscode.commands.registerCommand('texmark.toggleItalic', () => toggleWrap('*')));
+  const inTex = () => vscode.window.activeTextEditor && isTex(vscode.window.activeTextEditor.document);
+  sub(vscode.commands.registerCommand('texmark.toggleBold', () => (inTex() ? toggleCommand('textbf') : toggleWrap('**'))));
+  sub(vscode.commands.registerCommand('texmark.toggleItalic', () => (inTex() ? toggleCommand('emph') : toggleWrap('*'))));
 
   const timers = new Map();
   const later = (doc) => {
-    if (!isTmd(doc)) return;
+    if (!isOurs(doc)) { if (isTmd(doc) || doc.languageId === 'latex') lint.delete(doc.uri); return; }
     const k = doc.uri.toString();
     clearTimeout(timers.get(k));
     timers.set(k, setTimeout(() => { timers.delete(k); checkReferences(doc); }, 400));
@@ -853,10 +988,10 @@ function activate(context) {
     if (doc.languageId === 'bibtex' || /\.bib$/i.test(doc.fileName)) {
       for (const d of vscode.workspace.textDocuments) later(d);
     }
-    if (isTmd(doc) && cfg().get('build.onSave', false)) buildPdf(doc.uri, { onSave: true });
+    if (isOurs(doc) && cfg().get('build.onSave', false)) buildPdf(doc.uri, { onSave: true });
   }));
   sub(vscode.workspace.onDidChangeConfiguration((e) => {
-    if (e.affectsConfiguration('texmark.lint')) vscode.workspace.textDocuments.forEach(later);
+    if (e.affectsConfiguration('texmark.lint') || e.affectsConfiguration('texmark.tex')) vscode.workspace.textDocuments.forEach(later);
   }));
   vscode.workspace.textDocuments.forEach(later);
 
@@ -864,6 +999,11 @@ function activate(context) {
   const texglass = () => vscode.commands.executeCommand('setContext', 'texmark.texglassInstalled', !!vscode.extensions.getExtension(TEXGLASS_ID));
   texglass();
   sub(vscode.extensions.onDidChange(texglass));
+  // Menus and keys for .tex files follow texmark.tex.support.
+  const texCtx = () => vscode.commands.executeCommand('setContext', 'texmark.texActive', texActive());
+  texCtx();
+  sub(vscode.extensions.onDidChange(() => { texCtx(); vscode.workspace.textDocuments.forEach(later); }));
+  sub(vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration('texmark.tex')) texCtx(); }));
 }
 
 function deactivate() {
