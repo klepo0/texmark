@@ -18,6 +18,17 @@ const SELECTOR = [{ language: LANG }];
 const TEXGLASS_ID = 'klepo1.texglass';
 const isTmd = (doc) => !!doc && (doc.languageId === LANG || /\.tmd$/i.test(doc.fileName));
 const cfg = () => vscode.workspace.getConfiguration('texmark');
+// True in the browser build (dist/web.js, for github.dev and vscode.dev), where
+// there is no LaTeX to run: Build PDF and View PDF explain that instead.
+const WEB = typeof TEXMARK_WEB !== 'undefined' && TEXMARK_WEB;
+const NEEDS_DESKTOP = 'Building a PDF runs LaTeX on your computer, so it needs VS Code on the desktop with TeX Live or MiKTeX. Here you can use the TeXglass preview, or Convert to .tex and compile the .tex elsewhere.';
+
+async function needsDesktop(uri) {
+  const pick = await vscode.window.showInformationMessage(NEEDS_DESKTOP, 'Open Preview', 'Convert to .tex');
+  if (pick === 'Open Preview') return preview(uri);
+  if (pick === 'Convert to .tex') return convertToTex(uri);
+  return null;
+}
 
 // ------------------------------------------------------------------ files
 
@@ -555,7 +566,7 @@ async function buildPdf(arg, opts) {
   opts = opts || {};
   const uri = targetUri(arg);
   if (!uri) { vscode.window.showInformationMessage('Open a TeXmark (.tmd) file to build it.'); return null; }
-  if (uri.scheme !== 'file') { vscode.window.showInformationMessage('Building a PDF needs a file on this computer and an installed LaTeX.'); return null; }
+  if (WEB || uri.scheme !== 'file') return opts.onSave ? null : needsDesktop(uri);
   const open = vscode.workspace.textDocuments.find((d) => d.uri.toString() === uri.toString());
   if (open && open.isDirty) await open.save();
   if (running) { running.cancel(); await running.done; }
@@ -664,6 +675,7 @@ async function pdfFor(uri) {
 async function viewPdf(arg) {
   const uri = targetUri(arg);
   if (!uri) return null;
+  if (WEB || uri.scheme !== 'file') return needsDesktop(uri);
   const pdf = await pdfFor(uri);
   if (!pdf) {
     const pick = await vscode.window.showInformationMessage('There is no PDF yet.', 'Build PDF');

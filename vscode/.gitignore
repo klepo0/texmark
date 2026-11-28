@@ -4,3 +4,5 @@ lib/texmark.js
 .texmark/
 test/.cache/
 .vscode-test/
+dist/
+.vscode-test-web/

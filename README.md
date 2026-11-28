@@ -64,7 +64,8 @@ The [TeXmark extension](vscode/README.md) (`klepo1.texmark`) gives `.tmd`
 files syntax highlighting, snippets (`thm`, `proof`, `eq`, `align`, `fig`…),
 completion for `@labels`, `[@citations]` from your `.bib` and your own
 macros, an outline, Convert to .tex and Build PDF with your own LaTeX. Its
-live preview comes from TeXglass.
+live preview comes from TeXglass. It also works in VS Code in the browser
+(github.dev, vscode.dev), with everything but Build PDF.
 
 ## The format
 

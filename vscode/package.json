@@ -42,6 +42,7 @@
     "latexmk"
   ],
   "main": "./extension.js",
+  "browser": "./dist/web.js",
   "activationEvents": [
     "onLanguage:texmark"
   ],
@@ -108,7 +109,7 @@
       "editor/title": [
         {
           "command": "texmark.build",
-          "when": "editorLangId == texmark",
+          "when": "editorLangId == texmark && !isWeb",
           "group": "navigation@1"
         },
         {
@@ -120,12 +121,12 @@
       "editor/context": [
         {
           "command": "texmark.build",
-          "when": "editorLangId == texmark",
+          "when": "editorLangId == texmark && !isWeb",
           "group": "texmark@1"
         },
         {
           "command": "texmark.viewPdf",
-          "when": "editorLangId == texmark",
+          "when": "editorLangId == texmark && !isWeb",
           "group": "texmark@2"
         },
         {
@@ -142,7 +143,7 @@
         },
         {
           "command": "texmark.build",
-          "when": "resourceExtname == .tmd",
+          "when": "resourceExtname == .tmd && !isWeb",
           "group": "texmark@2"
         }
       ],
@@ -178,13 +179,13 @@
         "command": "texmark.build",
         "key": "ctrl+alt+b",
         "mac": "cmd+alt+b",
-        "when": "editorTextFocus && editorLangId == texmark"
+        "when": "editorTextFocus && editorLangId == texmark && !isWeb"
       },
       {
         "command": "texmark.viewPdf",
         "key": "ctrl+alt+v",
         "mac": "cmd+alt+v",
-        "when": "editorTextFocus && editorLangId == texmark"
+        "when": "editorTextFocus && editorLangId == texmark && !isWeb"
       },
       {
         "command": "texmark.toggleBold",
@@ -421,10 +422,18 @@
       }
     }
   },
+  "capabilities": {
+    "virtualWorkspaces": {
+      "supported": "limited",
+      "description": "In github.dev, vscode.dev and other virtual workspaces, Build PDF and View PDF are not available: they need LaTeX installed on your computer. Editing, completion, checks, Convert to .tex and the TeXglass preview all work."
+    }
+  },
   "scripts": {
     "copy-converter": "node scripts/copy-converter.js",
     "build-grammar": "node scripts/build-grammar.js",
-    "vscode:prepublish": "node scripts/copy-converter.js",
+    "vscode:prepublish": "node scripts/build-web.js --minify",
+    "build-web": "node scripts/build-web.js --minify",
+    "test-web": "node scripts/build-web.js && vscode-test-web --browserType=chromium --extensionDevelopmentPath=. ../examples",
     "pretest": "node scripts/copy-converter.js",
     "test": "node --test test/*.test.js",
     "package": "vsce package",
@@ -433,7 +442,10 @@
   },
   "devDependencies": {
     "@vscode/test-electron": "^2.4.1",
+    "@vscode/test-web": "^0.0.81",
     "@vscode/vsce": "^3.0.0",
+    "esbuild": "^0.25.10",
+    "path-browserify": "^1.0.1",
     "vscode-oniguruma": "^2.0.1",
     "vscode-textmate": "^9.0.0"
   }

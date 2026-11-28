@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Works in VS Code in the browser (github.dev, vscode.dev): everything but
+  Build PDF and View PDF, which need LaTeX on your computer and say so there.
+
 ## 0.1.1
 
 - The converter handles richer author lists in the front matter: several

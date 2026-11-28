@@ -83,10 +83,31 @@ Every automatic feature can be turned off or adjusted.
 Keyboard shortcuts can be changed in VS Code's Keyboard Shortcuts editor
 (search for "TeXmark").
 
+## In the browser (github.dev and vscode.dev)
+
+TeXmark also runs in VS Code in the browser. On GitHub, press `.` in a
+repository (or change `github.com` to `github.dev` in its address) to open it
+in github.dev, then install TeXmark from the Extensions view as usual.
+Everything except building works there: colours, snippets, completion
+(including `.bib` keys), hovers, the outline, reference checks, Ctrl+B /
+Ctrl+I, Convert to .tex (the `.tex` file shows up as a change to commit), and
+the live preview through TeXglass, which runs in the browser too.
+
+Build PDF and View PDF run LaTeX on your computer, so they are not in the
+menus there; from the Command Palette they explain this and offer the preview
+or Convert to .tex instead.
+
 ## Requirements
 
-Nothing for editing and the preview. Build PDF needs a TeX distribution
+Nothing for editing and the preview, on the desktop or in the browser. Build
+PDF needs VS Code on the desktop and a TeX distribution
 ([TeX Live](https://tug.org/texlive/) or [MiKTeX](https://miktex.org/)).
+
+## Development
+
+`npm test` runs the unit tests (and checks the browser build);
+`xvfb-run -a npm run test:vscode` runs the extension inside desktop VS Code;
+`npm run test-web` opens it in VS Code for the browser on `../examples`.
 
 ## License
 
