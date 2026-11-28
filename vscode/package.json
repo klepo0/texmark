@@ -45,7 +45,8 @@
   "browser": "./dist/web.js",
   "activationEvents": [
     "onLanguage:texmark",
-    "onLanguage:latex"
+    "onLanguage:latex",
+    "onStartupFinished"
   ],
   "contributes": {
     "languages": [

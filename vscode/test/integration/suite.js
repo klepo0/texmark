@@ -10,6 +10,9 @@ async function check(name, fn) {
   try { await fn(); results.push('PASS ' + name); } catch (e) { results.push('FAIL ' + name + ': ' + (e && e.stack || e)); }
 }
 exports.run = async function () {
+  // Activated at startup (onStartupFinished), so Explorer menus that need texmark.canBuild work before a .tmd opens.
+  for (let i = 0; i < 50 && !vscode.extensions.getExtension('klepo1.texmark').isActive; i++) await sleep(100);
+  await check('active before any .tmd or .tex is opened', () => assert.ok(vscode.extensions.getExtension('klepo1.texmark').isActive));
   const file = path.join(WS, 'heat.tmd');
   const doc = await vscode.workspace.openTextDocument(file);
   let ed = await vscode.window.showTextDocument(doc);
@@ -215,6 +218,21 @@ exports.run = async function () {
     await sleep(1000);
     assert.deepStrictEqual(vscode.languages.getDiagnostics(ch.uri).filter((d) => d.source === 'TeXmark').map((d) => d.message), []);
     await vscode.window.showTextDocument(tdoc);
+  });
+  await check('.tex: a label added in an \\input file clears the warning in the main file', async () => {
+    const med = await vscode.window.showTextDocument(tdoc);
+    await med.edit((e) => e.insert(new vscode.Position(tdoc.lineCount - 1, 0), 'See \\ref{sec:new}.\n'));
+    await sleep(1200);
+    const has = () => vscode.languages.getDiagnostics(tdoc.uri).some((d) => /sec:new/.test(d.message));
+    assert.ok(has(), 'warned first');
+    const ch = await vscode.workspace.openTextDocument(path.join(WS, 'chapter.tex'));
+    const ced = await vscode.window.showTextDocument(ch);
+    await ced.edit((e) => e.insert(new vscode.Position(ch.lineCount - 1, 0), '\\section{New}\\label{sec:new}\n'));
+    await sleep(1200);
+    assert.ok(!has(), 'warning cleared');
+    await vscode.commands.executeCommand('undo');
+    await vscode.window.showTextDocument(tdoc);
+    await vscode.commands.executeCommand('undo');
   });
   await check('.tex: Ctrl+B / Ctrl+I give \\textbf and \\emph, $ closes', async () => {
     const d = await vscode.workspace.openTextDocument({ language: 'latex', content: 'word\n' });

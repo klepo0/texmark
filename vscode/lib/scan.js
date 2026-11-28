@@ -339,7 +339,8 @@ function texHeading(s) {
  */
 function outlineTex(text) {
   const all = lines(text);
-  const declared = new Set(environments(text).filter((e) => e.theorem).map((e) => e.name));
+  // Declared theorem environments, name -> printed name, scanned once.
+  const declared = new Map(environments(text).filter((e) => e.theorem).map((e) => [e.name, e.printed]));
   const isBlock = (env) => !!KIND_NAMES[ALIASES[env] || env] || declared.has(env);
   const root = { level: -1, children: [] };
   const stack = [root];
@@ -371,7 +372,7 @@ function outlineTex(text) {
         const here = s.slice(m.index + m[0].length).split(/\\begin\s*\{/)[0];
         const lab = /\\label\s*\{([^}]*)\}/.exec(here) || /^\s*\\label\s*\{([^}]*)\}/.exec((all[line + 1] || {}).text || '');
         const title = (m[4] || '').trim();
-        const declaredName = (environments(text).find((e) => e.name === env) || {}).printed;
+        const declaredName = declared.get(env);
         const node = {
           name: (declaredName || kindName(env)) + (title ? ' (' + title + ')' : ''), detail: lab ? lab[1] : '', kind: 'block',
           blockKind: ALIASES[env] || env, env, level: 99, line, endLine: last, children: [],

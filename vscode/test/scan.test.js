@@ -211,3 +211,13 @@ test('completionContext in a .tex file: no @ or ::: syntax, LaTeX forms still wo
   assert.strictEqual(scan.completionContext('\\cref{', { tex: true }).type, 'label');
   assert.strictEqual(scan.completionContext('\\emp', { tex: true }).type, 'command');
 });
+
+test('outlineTex scans the \\newtheorem declarations once, not once per block', () => {
+  const body = Array.from({ length: 2000 }, (_, i) => `\\begin{mainthm}\\label{t${i}}\nx\n\\end{mainthm}`).join('\n');
+  const doc = '\\documentclass{article}\n\\newtheorem{mainthm}{Main Theorem}\n\\begin{document}\n' + body + '\n\\end{document}';
+  const t = Date.now();
+  const out = scan.outlineTex(doc);
+  assert.strictEqual(out.length, 2000);
+  assert.strictEqual(out[0].name, 'Main Theorem');
+  assert.ok(Date.now() - t < 1500, (Date.now() - t) + ' ms');
+});

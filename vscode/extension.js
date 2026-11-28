@@ -993,13 +993,20 @@ function activate(context) {
     timers.set(k, setTimeout(() => { timers.delete(k); checkReferences(doc); }, 400));
   };
   sub(vscode.workspace.onDidOpenTextDocument(later));
-  sub(vscode.workspace.onDidChangeTextDocument((e) => { later(e.document); onTyped(e); }));
+  // A LaTeX file may be \input by an open main file, whose reference checks
+  // read its labels: check those again too.
+  const laterWithMains = (doc) => {
+    later(doc);
+    if (!isTex(doc)) return;
+    for (const d of vscode.workspace.textDocuments) if (d !== doc && isTex(d) && build.isMainTex(d.getText())) later(d);
+  };
+  sub(vscode.workspace.onDidChangeTextDocument((e) => { laterWithMains(e.document); onTyped(e); }));
   sub(vscode.window.onDidChangeTextEditorSelection(onSelection));
   sub(vscode.workspace.onDidCloseTextDocument((doc) => { lint.delete(doc.uri); buildDiags.delete(doc.uri); }));
   sub(vscode.workspace.onDidSaveTextDocument((doc) => {
     if (doc.languageId === 'bibtex' || /\.bib$/i.test(doc.fileName)) {
       for (const d of vscode.workspace.textDocuments) later(d);
-    }
+    } else laterWithMains(doc);
     if (isOurs(doc) && cfg().get('build.onSave', false)) buildPdf(doc.uri, { onSave: true });
   }));
   sub(vscode.workspace.onDidChangeConfiguration((e) => {
