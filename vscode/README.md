@@ -78,12 +78,28 @@ does all this for `.tex` files already, so by default TeXmark leaves `.tex`
 files alone when LaTeX Workshop is installed. `texmark.tex.support` changes
 that: `on` always, `off` never.
 
+## Markdown (.md) files
+
+TeXmark is Markdown with LaTeX inside, so a Markdown file written that way
+gets the TeXmark help too: completion for LaTeX commands, your macros,
+`@labels` and `[@citations]`, hovers and go to definition, reference checks,
+auto-closing maths, Ctrl+B / Ctrl+I, and Convert to .tex and Build PDF
+(`notes.md` gives `notes.tex` and `notes.pdf`). VS Code's own Markdown
+colours, outline and preview stay as they are.
+
+By default (`texmark.markdown.support`: `auto`) this is on only for Markdown
+files that already use maths or TeXmark syntax: `$…$`, `$$`, `\[ \]`,
+`:::` blocks, `{#labels}`, LaTeX commands such as `\ref` or `\begin`, or a
+`bib:` or `macros:` in the front matter. A README that mentions `$5` is left
+alone. Set it to `on` for every Markdown file or `off` for none.
+
 ## Settings
 
 Every automatic feature can be turned off or adjusted.
 
 | Setting | Default | |
 | --- | --- | --- |
+| `texmark.markdown.support` | `auto` | help with `.md` files: `auto` when they use maths or TeXmark syntax, or `on`, `off` |
 | `texmark.tex.support` | `auto` | help with `.tex` files too; `auto` is on unless LaTeX Workshop is installed, or `on`, `off` |
 | `texmark.autoClose.enabled` | `true` | close maths delimiters as you type |
 | `texmark.autoClose.pairs` | `$`, `$$`, `\(`, `\[` | opener → closer; add your own or remove one |
@@ -123,7 +139,7 @@ Everything except building works there: colours, snippets, completion
 (including `.bib` keys), hovers, the outline, reference checks, Ctrl+B /
 Ctrl+I, Convert to .tex (the `.tex` file shows up as a change to commit), and
 the live preview through TeXglass, which runs in the browser too. The same
-goes for `.tex` files.
+goes for `.tex` and `.md` files.
 
 Build PDF runs LaTeX on your computer, so it is not in the menus there; from
 the Command Palette it explains this and offers the preview or Convert to .tex

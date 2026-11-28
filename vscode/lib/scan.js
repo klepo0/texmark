@@ -528,7 +528,22 @@ function inMath(text, offset) {
   return !!math;
 }
 
+/**
+ * Whether a Markdown file uses maths or TeXmark syntax: $…$ (not "$5"), $$,
+ * \[ \], ::: blocks, {#labels}, LaTeX commands such as \begin or \ref, or
+ * bib:/macros: in the front matter.
+ */
+function looksLikeTeXmark(text) {
+  const t = String(text).slice(0, 200000);
+  const body = lines(t).filter((l) => l.kind === 'body').map((l) => l.text).join('\n').replace(/(`+)[^`\n]*?\1/g, '');
+  if (/\$\$|\\\[|\\\(/.test(body)) return true;
+  if (/(^|[^\\$\w])\$[^$\s\d][^$\n]*?[^\s\\]\$(?!\d)|(^|[^\\$\w])\$[^$\s\d]\$/.test(body)) return true;
+  if (/^\s*:{3,}\s*[A-Za-z{]|\{#[\w:.\-/]+\}|\\(begin|ref|cref|eqref|label|newcommand|cite)\b/m.test(body)) return true;
+  const meta = frontMatter(t);
+  return !!(meta.bib || meta.bibliography || meta.macros);
+}
+
 module.exports = {
   lines, labels, macros, environments, parseBib, shortAuthors, frontMatter, bibFiles, macroFiles,
-  outline, outlineTex, texHeading, completionContext, inMath, kindName, labelPrefix, KIND_NAMES, ALIASES,
+  outline, outlineTex, texHeading, looksLikeTeXmark, completionContext, inMath, kindName, labelPrefix, KIND_NAMES, ALIASES,
 };

@@ -221,3 +221,11 @@ test('outlineTex scans the \\newtheorem declarations once, not once per block', 
   assert.strictEqual(out[0].name, 'Main Theorem');
   assert.ok(Date.now() - t < 1500, (Date.now() - t) + ' ms');
 });
+
+test('looksLikeTeXmark: Markdown with maths or TeXmark syntax, not prices or code', () => {
+  const yes = ['Energy $E = mc^2$.', 'Display:\n$$\nx\n$$', 'See @thm:a.\n\n::: theorem\nx\n:::', '# Intro {#sec:intro}',
+    'Proof of \\cref{lem:a}.', '---\nbib: refs.bib\n---\n# A', 'single $x$ letter'];
+  const no = ['It costs $5 and $10.', '# README\n\nInstall with `npm i $PKG`.', '```sh\necho $HOME $PATH\n```', 'Plain text, no maths.', 'Pay $ 5 or $ 6'];
+  for (const t of yes) assert.ok(scan.looksLikeTeXmark(t), t);
+  for (const t of no) assert.ok(!scan.looksLikeTeXmark(t), t);
+});

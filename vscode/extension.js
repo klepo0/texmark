@@ -16,7 +16,7 @@ let TeXmark;
 try { TeXmark = require('./lib/texmark.js'); } catch { TeXmark = require('../texmark.js'); }
 
 const LANG = 'texmark';
-const SELECTOR = [{ language: LANG }, { language: 'latex' }];
+const SELECTOR = [{ language: LANG }, { language: 'latex' }, { language: 'markdown' }];
 const TEXGLASS_ID = 'klepo1.texglass';
 const cfg = () => vscode.workspace.getConfiguration('texmark');
 const isTmd = (doc) => !!doc && (doc.languageId === LANG || /\.tmd$/i.test(doc.fileName));
@@ -30,10 +30,22 @@ function texActive() {
 }
 /** A LaTeX file TeXmark helps with. */
 const isTex = (doc) => !!doc && !isTmd(doc) && (doc.languageId === 'latex' || /\.tex$/i.test(doc.fileName)) && texActive();
-const isOurs = (doc) => isTmd(doc) || isTex(doc);
+/**
+ * A Markdown file TeXmark helps with (texmark.markdown.support): "auto" means
+ * one that already uses maths or TeXmark syntax, so a README with "$5" is left alone.
+ */
+function isMd(doc) {
+  if (!doc || isTmd(doc) || !(doc.languageId === 'markdown' || /\.(md|markdown)$/i.test(doc.fileName))) return false;
+  const v = cfg().get('markdown.support', 'auto');
+  if (v === 'on') return true;
+  if (v === 'off') return false;
+  return scan.looksLikeTeXmark(doc.getText());
+}
+const isOurs = (doc) => isTmd(doc) || isTex(doc) || isMd(doc);
 const isTexUri = (uri) => /\.tex$/i.test(uri.path);
-/** paper.tmd or paper.tex -> paper.<ext> next to it. */
-const sibling = (uri, ext) => uri.with({ path: uri.path.replace(/\.(tmd|tex)$/i, '') + ext });
+const isMdUri = (uri) => /\.(md|markdown)$/i.test(uri.path);
+/** paper.tmd, paper.tex or paper.md -> paper.<ext> next to it. */
+const sibling = (uri, ext) => uri.with({ path: uri.path.replace(/\.(tmd|tex|md|markdown)$/i, '') + ext });
 // True in the browser build (dist/web.js, for github.dev and vscode.dev), where
 // there is no LaTeX to run: Build PDF and View PDF explain that instead.
 const WEB = typeof TEXMARK_WEB !== 'undefined' && TEXMARK_WEB;
@@ -43,7 +55,8 @@ const NEEDS_DESKTOP = 'Building a PDF runs LaTeX on your computer, so it needs V
 const canBuild = (uri) => !WEB && !!uri && uri.scheme === 'file';
 
 async function needsDesktop(uri) {
-  const pick = await vscode.window.showInformationMessage(NEEDS_DESKTOP, 'Open Preview', ...(isTexUri(uri) ? [] : ['Convert to .tex']));
+  // TeXglass previews .tmd and .tex files, not Markdown.
+  const pick = await vscode.window.showInformationMessage(NEEDS_DESKTOP, ...(isMdUri(uri) ? [] : ['Open Preview']), ...(isTexUri(uri) ? [] : ['Convert to .tex']));
   if (pick === 'Open Preview') return preview(uri);
   if (pick === 'Convert to .tex') return convertToTex(uri);
   return null;
@@ -139,7 +152,7 @@ function inFrontMatter(doc, position) {
 const completion = {
   async provideCompletionItems(doc, position) {
     const tex = isTex(doc);
-    if (!tex && !isTmd(doc)) return undefined;
+    if (!isOurs(doc)) return undefined;
     const before = doc.lineAt(position.line).text.slice(0, position.character);
     const front = !tex && inFrontMatter(doc, position);
     const ctx = scan.completionContext(before, { inFrontMatter: front, tex });
@@ -429,14 +442,15 @@ const symbols = {
       s.children = n.children.map(toSymbol);
       return s;
     };
-    if (!isOurs(doc)) return undefined;
+    // Markdown files keep VS Code's own outline.
+    if (!isOurs(doc) || isMd(doc)) return undefined;
     return (isTex(doc) ? scan.outlineTex(doc.getText()) : scan.outline(doc.getText())).map(toSymbol);
   },
 };
 
 const folding = {
   provideFoldingRanges(doc) {
-    if (!isOurs(doc)) return undefined;
+    if (!isOurs(doc) || isMd(doc)) return undefined;
     const tex = isTex(doc);
     const out = [];
     const walk = (nodes) => {
@@ -579,8 +593,8 @@ async function exists(uri) {
 
 async function convertToTex(arg) {
   const uri = targetUri(arg);
-  if (!uri || isTexUri(uri)) { vscode.window.showInformationMessage('Open a TeXmark (.tmd) file to convert it to .tex.'); return null; }
-  const target = uri.with({ path: uri.path.replace(/\.tmd$/i, '') + '.tex' });
+  if (!uri || isTexUri(uri)) { vscode.window.showInformationMessage('Open a TeXmark (.tmd or Markdown) file to convert it to .tex.'); return null; }
+  const target = sibling(uri, '.tex');
   const name = path.basename(target.path);
   if (await exists(target)) {
     const ok = await vscode.window.showWarningMessage(`${name} already exists. Replace it?`, { modal: true }, 'Replace');
@@ -653,7 +667,7 @@ function runStep(step, token) {
 async function buildPdf(arg, opts) {
   opts = opts || {};
   const uri = targetUri(arg);
-  if (!uri) { vscode.window.showInformationMessage('Open a TeXmark (.tmd) or LaTeX (.tex) file to build it.'); return null; }
+  if (!uri) { vscode.window.showInformationMessage('Open a TeXmark (.tmd, .md) or LaTeX (.tex) file to build it.'); return null; }
   if (!canBuild(uri)) return opts.onSave ? null : needsDesktop(uri);
   const open = vscode.workspace.textDocuments.find((d) => d.uri.toString() === uri.toString());
   if (open && open.isDirty) await open.save();
@@ -987,10 +1001,24 @@ function activate(context) {
 
   const timers = new Map();
   const later = (doc) => {
-    if (!isOurs(doc)) { if (isTmd(doc) || doc.languageId === 'latex') lint.delete(doc.uri); return; }
+    if (doc.languageId === 'markdown' && !isTmd(doc) && cfg().get('markdown.support', 'auto') === 'auto' && !isMd(doc)) {
+      // Not TeXmark-like (yet): no checks, but notice when it becomes so.
+      lint.delete(doc.uri);
+      const k = doc.uri.toString();
+      clearTimeout(timers.get(k));
+      timers.set(k, setTimeout(() => { timers.delete(k); const ed = vscode.window.activeTextEditor; if (ed && ed.document === doc) mdCtx(); }, 400));
+      return;
+    }
+    if (!isOurs(doc)) { if (isTmd(doc) || doc.languageId === 'latex' || doc.languageId === 'markdown') lint.delete(doc.uri); return; }
     const k = doc.uri.toString();
     clearTimeout(timers.get(k));
-    timers.set(k, setTimeout(() => { timers.delete(k); checkReferences(doc); }, 400));
+    timers.set(k, setTimeout(() => {
+      timers.delete(k);
+      checkReferences(doc);
+      // A Markdown file that just got its first $…$ turns TeXmark's keys on ("auto").
+      const ed = vscode.window.activeTextEditor;
+      if (doc.languageId === 'markdown' && ed && ed.document === doc) mdCtx();
+    }, 400));
   };
   sub(vscode.workspace.onDidOpenTextDocument(later));
   // A LaTeX file may be \input by an open main file, whose reference checks
@@ -1022,6 +1050,12 @@ function activate(context) {
   // browser's extension host (github.dev, vscode.dev), but yes in a browser
   // Codespace, whose extensions run in the remote Node host.
   vscode.commands.executeCommand('setContext', 'texmark.canBuild', !WEB);
+  // Menus and keys for Markdown follow texmark.markdown.support and the file in front.
+  const mdCtx = () => vscode.commands.executeCommand('setContext', 'texmark.mdActive', isMd(vscode.window.activeTextEditor && vscode.window.activeTextEditor.document));
+  mdCtx();
+  sub(vscode.window.onDidChangeActiveTextEditor(mdCtx));
+  sub(vscode.workspace.onDidSaveTextDocument(mdCtx));
+  sub(vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration('texmark.markdown')) { mdCtx(); vscode.workspace.textDocuments.forEach(later); } }));
   // Menus and keys for .tex files follow texmark.tex.support.
   const texCtx = () => vscode.commands.executeCommand('setContext', 'texmark.texActive', texActive());
   texCtx();

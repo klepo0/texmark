@@ -13,6 +13,7 @@ const { runTests } = require('@vscode/test-electron');
   const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'texmark-ws-'));
   for (const f of ['heat.tmd', 'refs.bib']) fs.copyFileSync(path.join(__dirname, '..', '..', '..', 'examples', f), path.join(ws, f));
   for (const f of ['main.tex', 'chapter.tex']) fs.copyFileSync(path.join(__dirname, '..', 'fixtures', 'tex', f), path.join(ws, f));
+  for (const f of ['notes.md', 'readme.md']) fs.copyFileSync(path.join(__dirname, '..', 'fixtures', 'md', f), path.join(ws, f));
   try {
     await runTests({
       extensionDevelopmentPath: path.join(__dirname, '..', '..'),

@@ -43,6 +43,7 @@ Installed with `npm install -g @texmark/texmark`, the command is `texmark`.
 ```sh
 npx @texmark/texmark paper.tmd        # writes paper.tex
 npx @texmark/texmark paper.tmd -o -   # prints it
+npx @texmark/texmark notes.md         # a Markdown file in TeXmark: writes notes.tex
 ```
 
 From JavaScript (Node or the browser, no dependencies):
@@ -65,8 +66,9 @@ files syntax highlighting, snippets (`thm`, `proof`, `eq`, `align`, `fig`…),
 completion for `@labels`, `[@citations]` from your `.bib` and your own
 macros, an outline, Convert to .tex and Build PDF with your own LaTeX. Its
 live preview comes from TeXglass. The same completion, checks, outline and
-Build PDF work in ordinary `.tex` files, and it all runs in VS Code in the
-browser too (github.dev, vscode.dev), except Build PDF.
+Build PDF work in ordinary `.tex` files and in Markdown (`.md`) files that use
+maths, and it all runs in VS Code in the browser too (github.dev,
+vscode.dev), except Build PDF.
 
 ## The format
 

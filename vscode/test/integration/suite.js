@@ -262,6 +262,63 @@ exports.run = async function () {
       await c.update('tex.support', undefined, vscode.ConfigurationTarget.Global);
     }
   });
+  // ---- Markdown (texmark.markdown.support "auto": only files that use maths or TeXmark syntax)
+  const mdoc = await vscode.workspace.openTextDocument(path.join(WS, 'notes.md'));
+  const med2 = await vscode.window.showTextDocument(mdoc);
+  await sleep(800);
+  const mtext = mdoc.getText();
+  const items = async (d, p, trig) => (await vscode.commands.executeCommand('vscode.executeCompletionItemProvider', d.uri, p, trig)).items;
+  const names = (its) => its.map((i) => (typeof i.label === 'string' ? i.label : i.label.label));
+  await check('.md: language markdown, @ completes labels, \\ completes LaTeX', async () => {
+    assert.strictEqual(mdoc.languageId, 'markdown');
+    const ls = names(await items(mdoc, mdoc.positionAt(mtext.indexOf('@lem:toy') + 1), '@'));
+    assert.ok(ls.includes('lem:toy') && ls.includes('sec:setting'), ls.join(','));
+    const cs = names(await items(mdoc, mdoc.positionAt(mtext.indexOf('\\le') + 1), '\\'));
+    assert.ok(cs.includes('\\frac'), 'LaTeX commands');
+  });
+  await check('.md: VS Code keeps the outline (no TeXmark block symbols)', async () => {
+    const ss = await vscode.commands.executeCommand('vscode.executeDocumentSymbolProvider', mdoc.uri) || [];
+    const all = [];
+    const walk = (xs) => xs.forEach((x) => { all.push(x.name); walk(x.children || []); });
+    walk(ss);
+    assert.ok(!all.some((n) => /^Lemma/.test(n)), all.join(','));
+  });
+  await check('.md: reference checks and Convert to .tex', async () => {
+    await med2.edit((e) => e.insert(new vscode.Position(mdoc.lineCount - 1, 0), 'And @lem:nope.\n'));
+    await sleep(1200);
+    assert.ok(vscode.languages.getDiagnostics(mdoc.uri).some((d) => /lem:nope/.test(d.message)), 'warned');
+    await vscode.commands.executeCommand('undo');
+    await mdoc.save();
+    const out = path.join(WS, 'notes.tex');
+    await vscode.commands.executeCommand('texmark.convertToTex', mdoc.uri);
+    for (let i = 0; i < 20 && !fs.existsSync(out); i++) await sleep(200);
+    assert.match(fs.readFileSync(out, 'utf8'), /\\begin\{lemma\}\[Toy bound\]\\label\{lem:toy\}/);
+  });
+  await check('.md: a README with prices is left alone, until texmark.markdown.support is "on"', async () => {
+    const rdoc = await vscode.workspace.openTextDocument(path.join(WS, 'readme.md'));
+    const red = await vscode.window.showTextDocument(rdoc);
+    await sleep(600);
+    const at = new vscode.Position(rdoc.lineCount - 1, 0);
+    await red.edit((e) => e.insert(at, '\\\n'));
+    const before = (await items(rdoc, new vscode.Position(rdoc.lineCount - 2, 1), '\\')).filter((i) => (i.label.label || i.label) === '\\frac');
+    assert.strictEqual(before.length, 0, 'no LaTeX completion in a plain README');
+    await vscode.commands.executeCommand('undo');
+    red.selection = new vscode.Selection(rdoc.lineCount - 1, 0, rdoc.lineCount - 1, 0);
+    await vscode.commands.executeCommand('type', { text: '$' });
+    await sleep(200);
+    assert.strictEqual(rdoc.lineAt(rdoc.lineCount - 1).text, '$', 'no auto-close');
+    await vscode.commands.executeCommand('undo');
+    const c = vscode.workspace.getConfiguration('texmark');
+    await c.update('markdown.support', 'on', vscode.ConfigurationTarget.Global);
+    try {
+      await red.edit((e) => e.insert(new vscode.Position(rdoc.lineCount - 1, 0), '\\\n'));
+      const after = names(await items(rdoc, new vscode.Position(rdoc.lineCount - 2, 1), '\\'));
+      assert.ok(after.includes('\\frac'), 'LaTeX completion when on');
+      await vscode.commands.executeCommand('undo');
+    } finally {
+      await c.update('markdown.support', undefined, vscode.ConfigurationTarget.Global);
+    }
+  });
   const hasTeX = require('child_process').spawnSync('latexmk', ['-v']).status === 0;
   if (hasTeX) {
     await check('build PDF', async () => {

@@ -27,7 +27,7 @@ const ENGINES = {
  */
 function plan({ tmdPath, outDir, tool, engine, hasBib }) {
   const cwd = path.dirname(tmdPath);
-  const jobname = path.basename(tmdPath).replace(/\.(tmd|tex)$/i, '');
+  const jobname = path.basename(tmdPath).replace(/\.(tmd|tex|md|markdown)$/i, '');
   const out = path.resolve(cwd, outDir || '.texmark');
   // A .tex file is compiled where it is; a .tmd file's conversion goes in the build folder.
   const texPath = /\.tex$/i.test(tmdPath) ? tmdPath : path.join(out, jobname + '.tex');

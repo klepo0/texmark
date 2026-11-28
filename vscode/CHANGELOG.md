@@ -11,6 +11,12 @@
   with `latexmk` (a chapter with `% !TEX root = main.tex` builds the main
   file). New setting `texmark.tex.support`: `auto` (the default) leaves `.tex`
   files to LaTeX Workshop when it is installed.
+- Markdown (`.md`) files that use maths or TeXmark syntax get the TeXmark
+  help as well (completion, hovers, reference checks, auto-closing maths,
+  Ctrl+B / Ctrl+I, Convert to .tex, Build PDF), next to VS Code's own Markdown
+  features. New setting `texmark.markdown.support` (`auto`, `on`, `off`).
+- The extension now also starts with the window, so Build PDF is in the
+  Explorer menu before a `.tmd` file has been opened.
 
 ## 0.1.1
 
