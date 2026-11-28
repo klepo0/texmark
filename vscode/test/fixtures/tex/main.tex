@@ -1,0 +1,17 @@
+\documentclass{amsart}
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newcommand{\R}{\mathbb{R}}
+\begin{document}
+\section{Introduction}\label{sec:intro}
+We prove \cref{thm:main} using \cite{evans2010}.
+
+\begin{theorem}[Decay]
+\label{thm:main}
+Every solution on $\R$ decays.
+\end{theorem}
+
+\input{chapter}
+\bibliographystyle{plain}
+\bibliography{refs}
+\end{document}

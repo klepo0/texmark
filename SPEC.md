@@ -5,6 +5,10 @@ body with no preamble and no `\begin{document}`, where a few Markdown
 shortcuts stand in for the boilerplate. Every LaTeX command still works
 anywhere. A converter turns the file into ordinary LaTeX.
 
+`.tmd` is the file extension TeXmark owns. A Markdown file (`.md`) written in
+TeXmark is read the same way: the converter and the VS Code extension treat
+its contents exactly like a `.tmd` file.
+
 This file is the specification. `texmark.js` is the reference converter, and
 `test/texmark.test.js` pins down its behaviour.
 

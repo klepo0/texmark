@@ -10,6 +10,9 @@ async function check(name, fn) {
   try { await fn(); results.push('PASS ' + name); } catch (e) { results.push('FAIL ' + name + ': ' + (e && e.stack || e)); }
 }
 exports.run = async function () {
+  // Activated at startup (onStartupFinished), so Explorer menus that need texmark.canBuild work before a .tmd opens.
+  for (let i = 0; i < 50 && !vscode.extensions.getExtension('klepo1.texmark').isActive; i++) await sleep(100);
+  await check('active before any .tmd or .tex is opened', () => assert.ok(vscode.extensions.getExtension('klepo1.texmark').isActive));
   const file = path.join(WS, 'heat.tmd');
   const doc = await vscode.workspace.openTextDocument(file);
   let ed = await vscode.window.showTextDocument(doc);
@@ -166,6 +169,156 @@ exports.run = async function () {
     assert.ok(fs.existsSync(tex));
     assert.match(fs.readFileSync(tex, 'utf8'), /\\begin\{theorem\}\[Convergence\]\\label\{thm:main\}/);
   });
+  // ---- ordinary LaTeX files (texmark.tex.support "auto"; LaTeX Workshop is not installed here)
+  const tdoc = await vscode.workspace.openTextDocument(path.join(WS, 'main.tex'));
+  const ted = await vscode.window.showTextDocument(tdoc);
+  await sleep(1200);
+  const ttext = tdoc.getText();
+  const tpos = (needle, extra = 0) => tdoc.positionAt(ttext.indexOf(needle) + extra);
+  const tlabels = async (p, trig) => (await vscode.commands.executeCommand('vscode.executeCompletionItemProvider', tdoc.uri, p, trig)).items.map((i) => typeof i.label === 'string' ? i.label : i.label.label);
+  await check('.tex: language id latex', () => assert.strictEqual(tdoc.languageId, 'latex'));
+  await check('.tex: \\cref{ completes labels, also from \\input files', async () => {
+    const ls = await tlabels(tpos('\\cref{thm:main}', 6), '{');
+    for (const k of ['thm:main', 'sec:intro', 'lem:energy', 'sec:est']) assert.ok(ls.includes(k), k + ' in ' + ls.join(','));
+  });
+  await check('.tex: \\cite{ completes bib keys', async () => {
+    const ls = await tlabels(tpos('\\cite{evans2010}', 6), '{');
+    assert.ok(ls.includes('evans2010'), ls.join(','));
+  });
+  await check('.tex: macros, no TeXmark snippets, @ is plain', async () => {
+    const ls = await tlabels(tpos('\\R$', 1), '\\');
+    assert.ok(ls.includes('\\R') && ls.includes('\\frac'), 'macros');
+    const sn = await vscode.commands.executeCommand('vscode.executeCompletionItemProvider', tdoc.uri, new vscode.Position(tdoc.lineCount - 1, 0));
+    assert.ok(!sn.items.some((i) => i.kind === vscode.CompletionItemKind.Snippet && (i.label.label || i.label) === 'thm'), 'no snippets');
+    await ted.edit((e) => e.insert(new vscode.Position(tdoc.lineCount - 1, 0), 'mail @\n'));
+    const at = await vscode.commands.executeCommand('vscode.executeCompletionItemProvider', tdoc.uri, new vscode.Position(tdoc.lineCount - 2, 6), '@');
+    assert.ok(!at.items.some((i) => (i.label.label || i.label) === 'thm:main'), '@ gives no labels');
+    await vscode.commands.executeCommand('undo');
+  });
+  await check('.tex: hover and go to definition across files', async () => {
+    const hs = await vscode.commands.executeCommand('vscode.executeHoverProvider', tdoc.uri, tpos('\\cref{thm:main}', 8));
+    assert.match(hs.map((h) => h.contents.map((c) => c.value || c).join('\n')).join('\n'), /Theorem/);
+    const ds = await vscode.commands.executeCommand('vscode.executeDefinitionProvider', tdoc.uri, tpos('\\cite{evans2010}', 8));
+    assert.match((ds[0].uri || ds[0].targetUri).path, /refs\.bib$/);
+  });
+  await check('.tex: outline', async () => {
+    const ss = await vscode.commands.executeCommand('vscode.executeDocumentSymbolProvider', tdoc.uri);
+    assert.deepStrictEqual(ss.map((s) => s.name), ['Introduction']);
+    assert.deepStrictEqual(ss[0].children.map((s) => s.name), ['Theorem (Decay)']);
+  });
+  await check('.tex: missing \\ref and \\cite warned in the main file, not in a chapter', async () => {
+    await ted.edit((e) => e.insert(new vscode.Position(tdoc.lineCount - 1, 0), 'See \\ref{thm:nope} and \\cite{nokey}.\n'));
+    await sleep(1200);
+    const ds = vscode.languages.getDiagnostics(tdoc.uri).map((d) => d.message);
+    assert.ok(ds.some((m) => /thm:nope/.test(m)) && ds.some((m) => /nokey/.test(m)), ds.join('|'));
+    assert.ok(!ds.some((m) => /thm:main|lem:energy|evans/.test(m)), ds.join('|'));
+    await vscode.commands.executeCommand('undo');
+    const ch = await vscode.workspace.openTextDocument(path.join(WS, 'chapter.tex'));
+    await vscode.window.showTextDocument(ch);
+    await sleep(1000);
+    assert.deepStrictEqual(vscode.languages.getDiagnostics(ch.uri).filter((d) => d.source === 'TeXmark').map((d) => d.message), []);
+    await vscode.window.showTextDocument(tdoc);
+  });
+  await check('.tex: a label added in an \\input file clears the warning in the main file', async () => {
+    const med = await vscode.window.showTextDocument(tdoc);
+    await med.edit((e) => e.insert(new vscode.Position(tdoc.lineCount - 1, 0), 'See \\ref{sec:new}.\n'));
+    await sleep(1200);
+    const has = () => vscode.languages.getDiagnostics(tdoc.uri).some((d) => /sec:new/.test(d.message));
+    assert.ok(has(), 'warned first');
+    const ch = await vscode.workspace.openTextDocument(path.join(WS, 'chapter.tex'));
+    const ced = await vscode.window.showTextDocument(ch);
+    await ced.edit((e) => e.insert(new vscode.Position(ch.lineCount - 1, 0), '\\section{New}\\label{sec:new}\n'));
+    await sleep(1200);
+    assert.ok(!has(), 'warning cleared');
+    await vscode.commands.executeCommand('undo');
+    await vscode.window.showTextDocument(tdoc);
+    await vscode.commands.executeCommand('undo');
+  });
+  await check('.tex: Ctrl+B / Ctrl+I give \\textbf and \\emph, $ closes', async () => {
+    const d = await vscode.workspace.openTextDocument({ language: 'latex', content: 'word\n' });
+    const e2 = await vscode.window.showTextDocument(d);
+    await sleep(400);
+    e2.selection = new vscode.Selection(0, 0, 0, 4);
+    await vscode.commands.executeCommand('texmark.toggleBold');
+    assert.strictEqual(d.lineAt(0).text, '\\textbf{word}');
+    e2.selection = new vscode.Selection(0, 8, 0, 12);
+    await vscode.commands.executeCommand('texmark.toggleBold');
+    assert.strictEqual(d.lineAt(0).text, 'word');
+    await vscode.commands.executeCommand('texmark.toggleItalic');
+    assert.strictEqual(d.lineAt(0).text, '\\emph{word}');
+    e2.selection = new vscode.Selection(1, 0, 1, 0);
+    await vscode.commands.executeCommand('type', { text: '$' });
+    await sleep(150);
+    assert.strictEqual(d.lineAt(1).text, '$$');
+  });
+  await check('.tex: texmark.tex.support "off" leaves .tex files alone', async () => {
+    const c = vscode.workspace.getConfiguration('texmark');
+    await c.update('tex.support', 'off', vscode.ConfigurationTarget.Global);
+    try {
+      await vscode.window.showTextDocument(tdoc);
+      const ls = await tlabels(tpos('\\cref{thm:main}', 6), '{');
+      assert.ok(!ls.includes('lem:energy'), ls.join(','));
+    } finally {
+      await c.update('tex.support', undefined, vscode.ConfigurationTarget.Global);
+    }
+  });
+  // ---- Markdown (texmark.markdown.support "auto": only files that use maths or TeXmark syntax)
+  const mdoc = await vscode.workspace.openTextDocument(path.join(WS, 'notes.md'));
+  const med2 = await vscode.window.showTextDocument(mdoc);
+  await sleep(800);
+  const mtext = mdoc.getText();
+  const items = async (d, p, trig) => (await vscode.commands.executeCommand('vscode.executeCompletionItemProvider', d.uri, p, trig)).items;
+  const names = (its) => its.map((i) => (typeof i.label === 'string' ? i.label : i.label.label));
+  await check('.md: language markdown, @ completes labels, \\ completes LaTeX', async () => {
+    assert.strictEqual(mdoc.languageId, 'markdown');
+    const ls = names(await items(mdoc, mdoc.positionAt(mtext.indexOf('@lem:toy') + 1), '@'));
+    assert.ok(ls.includes('lem:toy') && ls.includes('sec:setting'), ls.join(','));
+    const cs = names(await items(mdoc, mdoc.positionAt(mtext.indexOf('\\le') + 1), '\\'));
+    assert.ok(cs.includes('\\frac'), 'LaTeX commands');
+  });
+  await check('.md: VS Code keeps the outline (no TeXmark block symbols)', async () => {
+    const ss = await vscode.commands.executeCommand('vscode.executeDocumentSymbolProvider', mdoc.uri) || [];
+    const all = [];
+    const walk = (xs) => xs.forEach((x) => { all.push(x.name); walk(x.children || []); });
+    walk(ss);
+    assert.ok(!all.some((n) => /^Lemma/.test(n)), all.join(','));
+  });
+  await check('.md: reference checks and Convert to .tex', async () => {
+    await med2.edit((e) => e.insert(new vscode.Position(mdoc.lineCount - 1, 0), 'And @lem:nope.\n'));
+    await sleep(1200);
+    assert.ok(vscode.languages.getDiagnostics(mdoc.uri).some((d) => /lem:nope/.test(d.message)), 'warned');
+    await vscode.commands.executeCommand('undo');
+    await mdoc.save();
+    const out = path.join(WS, 'notes.tex');
+    await vscode.commands.executeCommand('texmark.convertToTex', mdoc.uri);
+    for (let i = 0; i < 20 && !fs.existsSync(out); i++) await sleep(200);
+    assert.match(fs.readFileSync(out, 'utf8'), /\\begin\{lemma\}\[Toy bound\]\\label\{lem:toy\}/);
+  });
+  await check('.md: a README with prices is left alone, until texmark.markdown.support is "on"', async () => {
+    const rdoc = await vscode.workspace.openTextDocument(path.join(WS, 'readme.md'));
+    const red = await vscode.window.showTextDocument(rdoc);
+    await sleep(600);
+    const at = new vscode.Position(rdoc.lineCount - 1, 0);
+    await red.edit((e) => e.insert(at, '\\\n'));
+    const before = (await items(rdoc, new vscode.Position(rdoc.lineCount - 2, 1), '\\')).filter((i) => (i.label.label || i.label) === '\\frac');
+    assert.strictEqual(before.length, 0, 'no LaTeX completion in a plain README');
+    await vscode.commands.executeCommand('undo');
+    red.selection = new vscode.Selection(rdoc.lineCount - 1, 0, rdoc.lineCount - 1, 0);
+    await vscode.commands.executeCommand('type', { text: '$' });
+    await sleep(200);
+    assert.strictEqual(rdoc.lineAt(rdoc.lineCount - 1).text, '$', 'no auto-close');
+    await vscode.commands.executeCommand('undo');
+    const c = vscode.workspace.getConfiguration('texmark');
+    await c.update('markdown.support', 'on', vscode.ConfigurationTarget.Global);
+    try {
+      await red.edit((e) => e.insert(new vscode.Position(rdoc.lineCount - 1, 0), '\\\n'));
+      const after = names(await items(rdoc, new vscode.Position(rdoc.lineCount - 2, 1), '\\'));
+      assert.ok(after.includes('\\frac'), 'LaTeX completion when on');
+      await vscode.commands.executeCommand('undo');
+    } finally {
+      await c.update('markdown.support', undefined, vscode.ConfigurationTarget.Global);
+    }
+  });
   const hasTeX = require('child_process').spawnSync('latexmk', ['-v']).status === 0;
   if (hasTeX) {
     await check('build PDF', async () => {
@@ -183,6 +336,11 @@ exports.run = async function () {
       assert.ok(ds.length, 'no diagnostics');
       assert.strictEqual(ds[0].range.start.line, 4, ds.map((d) => d.range.start.line + ':' + d.message).join('|'));
       assert.match(ds[0].message, /undefinedmacro/);
+    });
+    await check('.tex: build PDF from a chapter builds its !TEX root', async () => {
+      const pdf = await vscode.commands.executeCommand('texmark.build', vscode.Uri.file(path.join(WS, 'chapter.tex')));
+      assert.ok(pdf && /main\.pdf$/.test(pdf.fsPath), 'pdf ' + (pdf && pdf.fsPath));
+      assert.ok(fs.existsSync(path.join(WS, 'main.pdf')));
     });
   } else results.push('SKIP build (no latexmk)');
   fs.writeFileSync(path.join(WS, 'results.txt'), results.join('\n') + '\n');

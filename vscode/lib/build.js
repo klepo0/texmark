@@ -18,7 +18,7 @@ const ENGINES = {
 
 /**
  * What to run for one build.
- *   tmdPath  absolute path of the .tmd file
+ *   tmdPath  absolute path of the .tmd file (or of a .tex file, compiled as it is)
  *   outDir   build folder, relative to the .tmd's folder or absolute (default .texmark)
  *   tool     'latexmk' or 'engine' (the engine, bibtex if needed, then the engine twice)
  *   engine   'pdflatex' | 'xelatex' | 'lualatex'
@@ -27,9 +27,10 @@ const ENGINES = {
  */
 function plan({ tmdPath, outDir, tool, engine, hasBib }) {
   const cwd = path.dirname(tmdPath);
-  const jobname = path.basename(tmdPath).replace(/\.tmd$/i, '');
+  const jobname = path.basename(tmdPath).replace(/\.(tmd|tex|md|markdown)$/i, '');
   const out = path.resolve(cwd, outDir || '.texmark');
-  const texPath = path.join(out, jobname + '.tex');
+  // A .tex file is compiled where it is; a .tmd file's conversion goes in the build folder.
+  const texPath = /\.tex$/i.test(tmdPath) ? tmdPath : path.join(out, jobname + '.tex');
   const rel = path.relative(cwd, texPath) || texPath;
   // The build folder as LaTeX sees it: relative when it sits inside the .tmd's
   // folder, which keeps spaces in the folders above out of TeX's way.
@@ -116,10 +117,25 @@ function parseLog(log, texName) {
   return out;
 }
 
+/** The file named by a "% !TEX root = main.tex" line near the top, or null. */
+function texRoot(text) {
+  const head = String(text).split(/\r?\n/).slice(0, 20);
+  for (const l of head) {
+    const m = /^\s*%\s*!TEX\s+root\s*=\s*(.+?)\s*$/i.exec(l);
+    if (m) return m[1];
+  }
+  return null;
+}
+
+/** True when the LaTeX file is a whole document (has \documentclass outside comments). */
+function isMainTex(text) {
+  return /^[^%\n]*\\documentclass/m.test(String(text));
+}
+
 /** "latexmk -pdf … file.tex" as one line, for the output panel. */
 function describe(step) {
   const q = (a) => (/[\s"]/.test(a) ? JSON.stringify(a) : a);
   return [step.cmd, ...step.args].map(q).join(' ');
 }
 
-module.exports = { plan, parseLog, describe, ENGINES };
+module.exports = { plan, parseLog, describe, texRoot, isMainTex, ENGINES };

@@ -31,7 +31,7 @@ const result = TeXmark.convert(src);
 const text = bodyOnly ? result.body + '\n' : result.latex;
 if (out === '-' || (input === '-' && !out)) process.stdout.write(text);
 else {
-  const dest = out || input.replace(/\.tmd$/i, '') + '.tex';
+  const dest = out || input.replace(/\.(tmd|md|markdown)$/i, '') + '.tex';
   fs.writeFileSync(dest, text);
   console.error(`texmark: wrote ${path.relative(process.cwd(), dest) || dest}`);
 }

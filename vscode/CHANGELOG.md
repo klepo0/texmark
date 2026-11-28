@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+- Works in VS Code in the browser (github.dev, vscode.dev): everything but
+  Build PDF and View PDF, which need LaTeX on your computer and say so there.
+- LaTeX (`.tex`) files get the editing help too: completion for labels
+  (also from `\input` files), `\cite` keys, macros and environments, hovers,
+  go to definition, the outline, reference checks in the main file,
+  auto-closing maths, Ctrl+B / Ctrl+I as `\textbf` / `\emph`, and Build PDF
+  with `latexmk` (a chapter with `% !TEX root = main.tex` builds the main
+  file). New setting `texmark.tex.support`: `auto` (the default) leaves `.tex`
+  files to LaTeX Workshop when it is installed.
+- Markdown (`.md`) files that use maths or TeXmark syntax get the TeXmark
+  help as well (completion, hovers, reference checks, auto-closing maths,
+  Ctrl+B / Ctrl+I, Convert to .tex, Build PDF), next to VS Code's own Markdown
+  features. New setting `texmark.markdown.support` (`auto`, `on`, `off`).
+- The extension now also starts with the window, so Build PDF is in the
+  Explorer menu before a `.tmd` file has been opened.
+
 ## 0.1.1
 
 - The converter handles richer author lists in the front matter: several

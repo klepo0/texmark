@@ -1,7 +1,7 @@
 {
   "name": "texmark",
   "displayName": "TeXmark",
-  "description": "Language support for TeXmark (.tmd), Markdown that's secretly LaTeX: syntax highlighting, snippets, completion for labels, citations and macros, outline, Convert to .tex and Build PDF.",
+  "description": "Language support for TeXmark (.tmd), Markdown that's secretly LaTeX: syntax highlighting, snippets, completion for labels, citations and macros, outline, Convert to .tex and Build PDF. Most of it works in ordinary .tex and Markdown (.md) files too.",
   "version": "0.1.1",
   "publisher": "klepo1",
   "icon": "images/icon.png",
@@ -42,8 +42,12 @@
     "latexmk"
   ],
   "main": "./extension.js",
+  "browser": "./dist/web.js",
   "activationEvents": [
-    "onLanguage:texmark"
+    "onLanguage:texmark",
+    "onLanguage:latex",
+    "onLanguage:markdown",
+    "onStartupFinished"
   ],
   "contributes": {
     "languages": [
@@ -108,7 +112,7 @@
       "editor/title": [
         {
           "command": "texmark.build",
-          "when": "editorLangId == texmark",
+          "when": "editorLangId == texmark && texmark.canBuild || editorLangId == latex && texmark.texActive && texmark.canBuild || editorLangId == markdown && texmark.mdActive && texmark.canBuild",
           "group": "navigation@1"
         },
         {
@@ -120,56 +124,56 @@
       "editor/context": [
         {
           "command": "texmark.build",
-          "when": "editorLangId == texmark",
+          "when": "editorLangId == texmark && texmark.canBuild || editorLangId == latex && texmark.texActive && texmark.canBuild || editorLangId == markdown && texmark.mdActive && texmark.canBuild",
           "group": "texmark@1"
         },
         {
           "command": "texmark.viewPdf",
-          "when": "editorLangId == texmark",
+          "when": "editorLangId == texmark && texmark.canBuild || editorLangId == latex && texmark.texActive && texmark.canBuild || editorLangId == markdown && texmark.mdActive && texmark.canBuild",
           "group": "texmark@2"
         },
         {
           "command": "texmark.convertToTex",
-          "when": "editorLangId == texmark",
+          "when": "editorLangId == texmark || editorLangId == markdown && texmark.mdActive",
           "group": "texmark@3"
         }
       ],
       "explorer/context": [
         {
           "command": "texmark.convertToTex",
-          "when": "resourceExtname == .tmd",
+          "when": "resourceExtname == .tmd || resourceExtname == .md && config.texmark.markdown.support == 'on'",
           "group": "texmark@1"
         },
         {
           "command": "texmark.build",
-          "when": "resourceExtname == .tmd",
+          "when": "resourceExtname == .tmd && texmark.canBuild || resourceExtname == .tex && texmark.texActive && texmark.canBuild || resourceExtname == .md && config.texmark.markdown.support == 'on' && texmark.canBuild",
           "group": "texmark@2"
         }
       ],
       "commandPalette": [
         {
           "command": "texmark.build",
-          "when": "editorLangId == texmark"
+          "when": "editorLangId == texmark || editorLangId == latex && texmark.texActive || editorLangId == markdown && texmark.mdActive"
         },
         {
           "command": "texmark.viewPdf",
-          "when": "editorLangId == texmark"
+          "when": "editorLangId == texmark || editorLangId == latex && texmark.texActive || editorLangId == markdown && texmark.mdActive"
         },
         {
           "command": "texmark.preview",
-          "when": "editorLangId == texmark"
+          "when": "editorLangId == texmark || editorLangId == latex && texmark.texActive"
         },
         {
           "command": "texmark.convertToTex",
-          "when": "editorLangId == texmark"
+          "when": "editorLangId == texmark || editorLangId == markdown && texmark.mdActive"
         },
         {
           "command": "texmark.toggleBold",
-          "when": "editorLangId == texmark"
+          "when": "editorLangId == texmark || editorLangId == latex && texmark.texActive || editorLangId == markdown && texmark.mdActive"
         },
         {
           "command": "texmark.toggleItalic",
-          "when": "editorLangId == texmark"
+          "when": "editorLangId == texmark || editorLangId == latex && texmark.texActive || editorLangId == markdown && texmark.mdActive"
         }
       ]
     },
@@ -178,30 +182,60 @@
         "command": "texmark.build",
         "key": "ctrl+alt+b",
         "mac": "cmd+alt+b",
-        "when": "editorTextFocus && editorLangId == texmark"
+        "when": "editorTextFocus && editorLangId == texmark && texmark.canBuild || editorTextFocus && editorLangId == latex && texmark.texActive && texmark.canBuild || editorTextFocus && editorLangId == markdown && texmark.mdActive && texmark.canBuild"
       },
       {
         "command": "texmark.viewPdf",
         "key": "ctrl+alt+v",
         "mac": "cmd+alt+v",
-        "when": "editorTextFocus && editorLangId == texmark"
+        "when": "editorTextFocus && editorLangId == texmark && texmark.canBuild || editorTextFocus && editorLangId == latex && texmark.texActive && texmark.canBuild || editorTextFocus && editorLangId == markdown && texmark.mdActive && texmark.canBuild"
       },
       {
         "command": "texmark.toggleBold",
         "key": "ctrl+b",
         "mac": "cmd+b",
-        "when": "editorTextFocus && !editorReadonly && editorLangId == texmark && config.texmark.shortcuts.bold"
+        "when": "editorTextFocus && !editorReadonly && editorLangId == texmark && config.texmark.shortcuts.bold || editorTextFocus && !editorReadonly && editorLangId == latex && texmark.texActive && config.texmark.shortcuts.bold || editorTextFocus && !editorReadonly && editorLangId == markdown && texmark.mdActive && config.texmark.shortcuts.bold"
       },
       {
         "command": "texmark.toggleItalic",
         "key": "ctrl+i",
         "mac": "cmd+i",
-        "when": "editorTextFocus && !editorReadonly && editorLangId == texmark && config.texmark.shortcuts.italic"
+        "when": "editorTextFocus && !editorReadonly && editorLangId == texmark && config.texmark.shortcuts.italic || editorTextFocus && !editorReadonly && editorLangId == latex && texmark.texActive && config.texmark.shortcuts.italic || editorTextFocus && !editorReadonly && editorLangId == markdown && texmark.mdActive && config.texmark.shortcuts.italic"
       }
     ],
     "configuration": {
       "title": "TeXmark",
       "properties": {
+        "texmark.tex.support": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "on",
+            "off"
+          ],
+          "enumDescriptions": [
+            "On, unless LaTeX Workshop is installed (it already does this for .tex files).",
+            "Always on, also next to LaTeX Workshop.",
+            "Off: TeXmark leaves .tex files alone."
+          ],
+          "default": "auto",
+          "markdownDescription": "Give LaTeX (`.tex`) files TeXmark's editing help: completion for labels, citations, macros and environments, hovers, go to definition, the outline, reference checks, auto-closing maths, Ctrl+B / Ctrl+I (`\\textbf`, `\\emph`) and Build PDF."
+        },
+        "texmark.markdown.support": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "on",
+            "off"
+          ],
+          "enumDescriptions": [
+            "For Markdown files that already use maths or TeXmark syntax ($…$, $$, ::: blocks, {#labels}, \\ref, a bib: in the front matter).",
+            "For every Markdown file.",
+            "Never: TeXmark leaves Markdown files alone."
+          ],
+          "default": "auto",
+          "markdownDescription": "Give Markdown (`.md`) files TeXmark's help: completion for LaTeX commands, `@labels` and `[@citations]`, hovers, reference checks, auto-closing maths, Ctrl+B / Ctrl+I, Convert to .tex and Build PDF. VS Code's own Markdown colours, outline and preview stay as they are."
+        },
         "texmark.autoClose.enabled": {
           "type": "boolean",
           "default": true,
@@ -361,17 +395,17 @@
         "texmark.build.outDir": {
           "type": "string",
           "default": ".texmark",
-          "description": "Folder, relative to the .tmd file, for the generated .tex file and LaTeX's auxiliary files."
+          "description": "Folder, relative to the .tmd or .tex file, for the generated .tex file and LaTeX's auxiliary files."
         },
         "texmark.build.copyPdfNextToSource": {
           "type": "boolean",
           "default": true,
-          "description": "Put the finished PDF next to the .tmd file (paper.tmd gives paper.pdf). Off: it stays in the build folder."
+          "description": "Put the finished PDF next to the source file (paper.tmd or paper.tex gives paper.pdf). Off: it stays in the build folder."
         },
         "texmark.build.onSave": {
           "type": "boolean",
           "default": false,
-          "description": "Build the PDF every time a .tmd file is saved."
+          "description": "Build the PDF every time a .tmd file (or, with texmark.tex.support, a .tex file) is saved."
         },
         "texmark.build.openPdf": {
           "type": "boolean",
@@ -411,20 +445,28 @@
         "texmark.shortcuts.bold": {
           "type": "boolean",
           "default": true,
-          "description": "Ctrl+B (Cmd+B) toggles **bold** in .tmd files."
+          "description": "Ctrl+B (Cmd+B) toggles **bold** in .tmd files and \\textbf{…} in .tex files."
         },
         "texmark.shortcuts.italic": {
           "type": "boolean",
           "default": true,
-          "description": "Ctrl+I (Cmd+I) toggles *italic* in .tmd files. Turn off to keep Ctrl+I for other commands, such as inline chat."
+          "description": "Ctrl+I (Cmd+I) toggles *italic* in .tmd files and \\emph{…} in .tex files. Turn off to keep Ctrl+I for other commands, such as inline chat."
         }
       }
+    }
+  },
+  "capabilities": {
+    "virtualWorkspaces": {
+      "supported": "limited",
+      "description": "In github.dev, vscode.dev and other virtual workspaces, Build PDF is not available (it needs LaTeX installed on your computer), and View PDF only opens a PDF already next to the source. Editing, completion, checks, Convert to .tex and the TeXglass preview all work, in .tmd and .tex files."
     }
   },
   "scripts": {
     "copy-converter": "node scripts/copy-converter.js",
     "build-grammar": "node scripts/build-grammar.js",
-    "vscode:prepublish": "node scripts/copy-converter.js",
+    "vscode:prepublish": "node scripts/build-web.js --minify",
+    "build-web": "node scripts/build-web.js --minify",
+    "test-web": "node scripts/build-web.js && vscode-test-web --browserType=chromium --extensionDevelopmentPath=. ../examples",
     "pretest": "node scripts/copy-converter.js",
     "test": "node --test test/*.test.js",
     "package": "vsce package",
@@ -433,7 +475,10 @@
   },
   "devDependencies": {
     "@vscode/test-electron": "^2.4.1",
+    "@vscode/test-web": "^0.0.81",
     "@vscode/vsce": "^3.0.0",
+    "esbuild": "^0.25.10",
+    "path-browserify": "^1.0.1",
     "vscode-oniguruma": "^2.0.1",
     "vscode-textmate": "^9.0.0"
   }

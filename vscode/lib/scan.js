@@ -82,12 +82,29 @@ function labels(text) {
   const out = [];
   const seen = new Set();
   let inMathEnv = false;
+  // A \section{…} or \begin{theorem}[…] whose \label sits on the next line.
+  let carry = null;
+  const declared = new Map(environments(text).filter((e) => e.theorem).map((e) => [e.name, e.printed]));
   for (const { text: raw, kind, line } of lines(text)) {
     if (kind !== 'body') continue;
     const s = stripComment(raw);
     let ctxKind = null, title = '';
     let m;
-    if ((m = /^(#{1,5})\s+(.*)$/.exec(s))) {
+    const latexHead = texHeading(s);
+    const latexEnv = /\\begin\s*\{([A-Za-z]+)\*?\}\s*(?:\[([^\]]*)\])?/.exec(s);
+    if (latexHead) {
+      ctxKind = latexHead.kind;
+      title = latexHead.title;
+    } else if (latexEnv && (KIND_NAMES[ALIASES[latexEnv[1]] || latexEnv[1]] || declared.has(latexEnv[1]) || ['figure', 'table'].includes(latexEnv[1]))) {
+      ctxKind = ALIASES[latexEnv[1]] || latexEnv[1];
+      title = (latexEnv[2] || '').trim();
+    }
+    // Only a line that starts with the \label takes the kind of the line above.
+    if (!ctxKind && carry && /^\s*\\label\s*\{/.test(s)) ({ kind: ctxKind, title } = carry);
+    carry = ctxKind && !/\\label\s*\{|\{#/.test(s) ? { kind: ctxKind, title } : null;
+    if (ctxKind) {
+      // set above
+    } else if ((m = /^(#{1,5})\s+(.*)$/.exec(s))) {
       ctxKind = HEADING_KINDS[m[1].length - 1];
       title = plainTitle(m[2]);
     } else if ((m = /^\s*:{3,}\s*(?:\{([^}]*)\})?\s*([A-Za-z][\w-]*\*?)?\s*(?:\[([^\]]*)\])?/.exec(s)) && (m[1] || m[2])) {
@@ -112,7 +129,7 @@ function labels(text) {
       if (!k && m[2] && (mathBefore || inMathEnv)) k = 'equation';
       if (!k) k = guessFromPrefix(name) || 'label';
       out.push({
-        name, line, character: m.index, kind: k, kindName: kindName(k) || k,
+        name, line, character: m.index, kind: k, kindName: declared.get(k) || kindName(k) || k,
         title: title || raw.trim().slice(0, 80),
       });
     }
@@ -304,6 +321,78 @@ function macroFiles(text) {
   return [...new Set(out.filter(Boolean).map((f) => (/\.\w+$/.test(f) ? f : f + '.tex')))];
 }
 
+const TEX_HEADINGS = ['part', 'chapter', 'section', 'subsection', 'subsubsection', 'paragraph', 'subparagraph'];
+
+/** A LaTeX sectioning command on the line: { kind, level, title, star } or null. */
+function texHeading(s) {
+  const m = /^\s*\\(part|chapter|section|subsection|subsubsection|paragraph|subparagraph)(\*?)\s*(?:\[[^\]]*\])?\s*\{/.exec(s);
+  if (!m) return null;
+  const g = group(s, m[0].length - 1);
+  const title = (g ? g[0] : s.slice(m[0].length)).replace(/\\label\s*\{[^}]*\}/g, '')
+    .replace(/\\(?:emph|textbf|textit|textsc|texttt|mathrm|mathbf)\s*\{([^{}]*)\}/g, '$1').replace(/\s+/g, ' ').trim();
+  return { kind: m[1], level: TEX_HEADINGS.indexOf(m[1]), title, star: !!m[2] };
+}
+
+/**
+ * The outline of a LaTeX file: \part … \subparagraph and theorem-like
+ * environments (also those declared with \newtheorem), nested like outline().
+ */
+function outlineTex(text) {
+  const all = lines(text);
+  // Declared theorem environments, name -> printed name, scanned once.
+  const declared = new Map(environments(text).filter((e) => e.theorem).map((e) => [e.name, e.printed]));
+  const isBlock = (env) => !!KIND_NAMES[ALIASES[env] || env] || declared.has(env);
+  const root = { level: -1, children: [] };
+  const stack = [root];
+  const last = all.length - 1;
+  let inDoc = !/\\begin\s*\{document\}/.test(text);
+  for (const { text: raw, line } of all) {
+    const s = stripComment(raw);
+    if (/\\begin\s*\{document\}/.test(s)) { inDoc = true; continue; }
+    if (!inDoc) continue;
+    if (/\\end\s*\{document\}/.test(s)) break;
+    const h = texHeading(s);
+    if (h) {
+      while (stack.length > 1 && (stack[stack.length - 1].kind === 'block' || stack[stack.length - 1].level >= h.level)) {
+        const n = stack.pop();
+        n.endLine = Math.max(n.line, line - 1);
+      }
+      const lab = /\\label\s*\{([^}]*)\}/.exec(s);
+      const node = { name: h.title || '(untitled)', detail: lab ? lab[1] : '', kind: 'heading', level: h.level, line, endLine: last, children: [] };
+      stack[stack.length - 1].children.push(node);
+      stack.push(node);
+      continue;
+    }
+    const re = /\\(begin|end)\s*\{([A-Za-z]+)(\*?)\}(?:\s*\[([^\]]*)\])?/g;
+    let m;
+    while ((m = re.exec(s))) {
+      const env = m[2];
+      if (!isBlock(env)) continue;
+      if (m[1] === 'begin') {
+        const here = s.slice(m.index + m[0].length).split(/\\begin\s*\{/)[0];
+        const lab = /\\label\s*\{([^}]*)\}/.exec(here) || /^\s*\\label\s*\{([^}]*)\}/.exec((all[line + 1] || {}).text || '');
+        const title = (m[4] || '').trim();
+        const declaredName = declared.get(env);
+        const node = {
+          name: (declaredName || kindName(env)) + (title ? ' (' + title + ')' : ''), detail: lab ? lab[1] : '', kind: 'block',
+          blockKind: ALIASES[env] || env, env, level: 99, line, endLine: last, children: [],
+        };
+        stack[stack.length - 1].children.push(node);
+        stack.push(node);
+      } else {
+        for (let i = stack.length - 1; i > 0; i--) {
+          if (stack[i].kind === 'block' && stack[i].env === env) {
+            while (stack.length > i) { const n = stack.pop(); n.endLine = Math.max(n.line, line); }
+            break;
+          }
+        }
+      }
+    }
+  }
+  while (stack.length > 1) stack.pop();
+  return root.children;
+}
+
 /**
  * The outline: headings and ::: blocks, nested.
  * Each item: { name, detail, kind: 'heading'|'block', level, line, endLine, children }.
@@ -389,7 +478,7 @@ function completionContext(before, opts) {
     if ((m = /^([A-Za-z-]*)$/.exec(before))) return { type: 'front', prefix: m[1], start: 0 };
     return null;
   }
-  if ((m = /^\s*:{3,}\s*([A-Za-z-]*)$/.exec(before))) return { type: 'block', prefix: m[1], start: before.length - m[1].length };
+  if (!opts.tex && (m = /^\s*:{3,}\s*([A-Za-z-]*)$/.exec(before))) return { type: 'block', prefix: m[1], start: before.length - m[1].length };
   if ((m = /\\(?:begin|end)\s*\{([A-Za-z*]*)$/.exec(before))) return { type: 'env', prefix: m[1], start: before.length - m[1].length };
   if ((m = new RegExp(String.raw`\\(?:[a-z]*cite[a-z]*\*?|nocite|Cite[a-z]*)\s*(?:\[[^\]]*\]\s*)*\{(?:[^}]*,)?\s*(${LABEL_CHARS}*)$`).exec(before))) {
     return { type: 'cite', prefix: m[1], start: before.length - m[1].length };
@@ -398,10 +487,12 @@ function completionContext(before, opts) {
     && /[{[]/.test(before.slice(before.lastIndexOf('\\')))) {
     return { type: 'label', prefix: m[1], start: before.length - m[1].length };
   }
-  if ((m = new RegExp(String.raw`(?:^|[^\\])\[([^\[\]]*)(?<![\w\\@])@(${LABEL_CHARS}*)$`).exec(before))) {
+  // [@cite] and @label are TeXmark syntax; in a .tex file @ is just @.
+  if (opts.tex) {
+    // fall through to commands
+  } else if ((m = new RegExp(String.raw`(?:^|[^\\])\[([^\[\]]*)(?<![\w\\@])@(${LABEL_CHARS}*)$`).exec(before))) {
     return { type: 'cite', prefix: m[2], start: before.length - m[2].length };
-  }
-  if ((m = new RegExp(String.raw`(?:^|[^\w\\@])@(${LABEL_CHARS}*)$`).exec(before))) {
+  } else if ((m = new RegExp(String.raw`(?:^|[^\w\\@])@(${LABEL_CHARS}*)$`).exec(before))) {
     return { type: 'label', prefix: m[1], start: before.length - m[1].length };
   }
   if ((m = /\\([A-Za-z@]*)$/.exec(before)) && !/\\\\[A-Za-z@]*$/.test(before.slice(-m[0].length - 1))) {
@@ -437,7 +528,22 @@ function inMath(text, offset) {
   return !!math;
 }
 
+/**
+ * Whether a Markdown file uses maths or TeXmark syntax: $…$ (not "$5"), $$,
+ * \[ \], ::: blocks, {#labels}, LaTeX commands such as \begin or \ref, or
+ * bib:/macros: in the front matter.
+ */
+function looksLikeTeXmark(text) {
+  const t = String(text).slice(0, 200000);
+  const body = lines(t).filter((l) => l.kind === 'body').map((l) => l.text).join('\n').replace(/(`+)[^`\n]*?\1/g, '');
+  if (/\$\$|\\\[|\\\(/.test(body)) return true;
+  if (/(^|[^\\$\w])\$[^$\s\d][^$\n]*?[^\s\\]\$(?!\d)|(^|[^\\$\w])\$[^$\s\d]\$/.test(body)) return true;
+  if (/^\s*:{3,}\s*[A-Za-z{]|\{#[\w:.\-/]+\}|\\(begin|ref|cref|eqref|label|newcommand|cite)\b/m.test(body)) return true;
+  const meta = frontMatter(t);
+  return !!(meta.bib || meta.bibliography || meta.macros);
+}
+
 module.exports = {
   lines, labels, macros, environments, parseBib, shortAuthors, frontMatter, bibFiles, macroFiles,
-  outline, completionContext, inMath, kindName, labelPrefix, KIND_NAMES, ALIASES,
+  outline, outlineTex, texHeading, looksLikeTeXmark, completionContext, inMath, kindName, labelPrefix, KIND_NAMES, ALIASES,
 };

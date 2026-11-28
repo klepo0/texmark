@@ -162,3 +162,70 @@ test('kind names and aliases', () => {
   assert.strictEqual(scan.kindName('theorem*'), 'Theorem');
   assert.strictEqual(scan.kindName('center'), 'Center');
 });
+
+const TEX = String.raw`\documentclass{amsart}
+\newtheorem{theorem}{Theorem}
+\newtheorem{mainthm}{Main Theorem}
+\begin{document}
+\section{Introduction}\label{sec:intro}
+See \cref{thm:a} and \eqref{eq:x}.
+\begin{mainthm}[Big]
+\label{thm:a}
+Text.
+\end{mainthm}
+\begin{proof}
+\begin{equation}\label{eq:x} a=b \end{equation}
+\end{proof}
+\subsection*{More \emph{stuff}}
+\begin{lemma}\label{lem:b} x \end{lemma}
+\section{Second}
+\end{document}`;
+
+test('LaTeX labels take their kind from \\section and theorem environments, also on the next line', () => {
+  const ls = Object.fromEntries(scan.labels(TEX).map((l) => [l.name, [l.kind, l.kindName, l.title]]));
+  assert.deepStrictEqual(ls['sec:intro'], ['section', 'Section', 'Introduction']);
+  assert.deepStrictEqual(ls['thm:a'], ['mainthm', 'Main Theorem', 'Big']);
+  assert.strictEqual(ls['eq:x'][0], 'equation');
+  assert.strictEqual(ls['lem:b'][0], 'lemma');
+});
+
+test('outlineTex: sections and theorem-like environments, nested', () => {
+  const flat = [];
+  const walk = (ns, d) => ns.forEach((n) => { flat.push(d + n.name + (n.detail ? ' #' + n.detail : '')); walk(n.children, d + '  '); });
+  walk(scan.outlineTex(TEX), '');
+  assert.deepStrictEqual(flat, [
+    'Introduction #sec:intro',
+    '  Main Theorem (Big) #thm:a',
+    '  Proof',
+    '  More stuff',
+    '    Lemma #lem:b',
+    'Second',
+  ]);
+});
+
+test('completionContext in a .tex file: no @ or ::: syntax, LaTeX forms still work', () => {
+  assert.strictEqual(scan.completionContext('mail me @', { tex: true }), null);
+  assert.strictEqual(scan.completionContext('see [@', { tex: true }), null);
+  assert.strictEqual(scan.completionContext(':::', { tex: true }), null);
+  assert.strictEqual(scan.completionContext('\\cite{', { tex: true }).type, 'cite');
+  assert.strictEqual(scan.completionContext('\\cref{', { tex: true }).type, 'label');
+  assert.strictEqual(scan.completionContext('\\emp', { tex: true }).type, 'command');
+});
+
+test('outlineTex scans the \\newtheorem declarations once, not once per block', () => {
+  const body = Array.from({ length: 2000 }, (_, i) => `\\begin{mainthm}\\label{t${i}}\nx\n\\end{mainthm}`).join('\n');
+  const doc = '\\documentclass{article}\n\\newtheorem{mainthm}{Main Theorem}\n\\begin{document}\n' + body + '\n\\end{document}';
+  const t = Date.now();
+  const out = scan.outlineTex(doc);
+  assert.strictEqual(out.length, 2000);
+  assert.strictEqual(out[0].name, 'Main Theorem');
+  assert.ok(Date.now() - t < 1500, (Date.now() - t) + ' ms');
+});
+
+test('looksLikeTeXmark: Markdown with maths or TeXmark syntax, not prices or code', () => {
+  const yes = ['Energy $E = mc^2$.', 'Display:\n$$\nx\n$$', 'See @thm:a.\n\n::: theorem\nx\n:::', '# Intro {#sec:intro}',
+    'Proof of \\cref{lem:a}.', '---\nbib: refs.bib\n---\n# A', 'single $x$ letter'];
+  const no = ['It costs $5 and $10.', '# README\n\nInstall with `npm i $PKG`.', '```sh\necho $HOME $PATH\n```', 'Plain text, no maths.', 'Pay $ 5 or $ 6'];
+  for (const t of yes) assert.ok(scan.looksLikeTeXmark(t), t);
+  for (const t of no) assert.ok(!scan.looksLikeTeXmark(t), t);
+});
