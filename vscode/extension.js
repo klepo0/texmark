@@ -39,8 +39,11 @@ const sibling = (uri, ext) => uri.with({ path: uri.path.replace(/\.(tmd|tex)$/i,
 const WEB = typeof TEXMARK_WEB !== 'undefined' && TEXMARK_WEB;
 const NEEDS_DESKTOP = 'Building a PDF runs LaTeX on your computer, so it needs VS Code on the desktop with TeX Live or MiKTeX. Here you can use the TeXglass preview, or Convert to .tex and compile the .tex elsewhere.';
 
+/** Whether Build PDF can run here: a Node extension host (desktop, Remote, Codespaces) and a file on its disk. */
+const canBuild = (uri) => !WEB && !!uri && uri.scheme === 'file';
+
 async function needsDesktop(uri) {
-  const pick = await vscode.window.showInformationMessage(NEEDS_DESKTOP, 'Open Preview', 'Convert to .tex');
+  const pick = await vscode.window.showInformationMessage(NEEDS_DESKTOP, 'Open Preview', ...(isTexUri(uri) ? [] : ['Convert to .tex']));
   if (pick === 'Open Preview') return preview(uri);
   if (pick === 'Convert to .tex') return convertToTex(uri);
   return null;
@@ -597,15 +600,20 @@ async function preview(arg) {
   if (vscode.extensions.getExtension(TEXGLASS_ID)) {
     return vscode.commands.executeCommand('texglass.openPreviewToSide', uri || undefined);
   }
+  // The other way to see the result: Build PDF where LaTeX can run, otherwise
+  // Convert to .tex (not Build PDF, which would only send the reader back here).
+  const other = uri && canBuild(uri) ? 'Build PDF instead' : uri && !isTexUri(uri) ? 'Convert to .tex' : null;
   const pick = await vscode.window.showInformationMessage(
-    'The live preview of TeXmark files comes from the TeXglass extension: rendered maths, numbered theorems, working references, no LaTeX needed.',
-    'Install TeXglass', 'Build PDF instead');
+    'The live preview of TeXmark and LaTeX files comes from the TeXglass extension: rendered maths, numbered theorems, working references, no LaTeX needed.',
+    'Install TeXglass', ...(other ? [other] : []));
   if (pick === 'Install TeXglass') {
     await vscode.commands.executeCommand('workbench.extensions.installExtension', TEXGLASS_ID);
     if (vscode.extensions.getExtension(TEXGLASS_ID)) return vscode.commands.executeCommand('texglass.openPreviewToSide', uri || undefined);
     vscode.commands.executeCommand('workbench.extensions.search', TEXGLASS_ID);
   } else if (pick === 'Build PDF instead') {
     return buildPdf(uri);
+  } else if (pick === 'Convert to .tex') {
+    return convertToTex(uri);
   }
   return null;
 }
@@ -646,7 +654,7 @@ async function buildPdf(arg, opts) {
   opts = opts || {};
   const uri = targetUri(arg);
   if (!uri) { vscode.window.showInformationMessage('Open a TeXmark (.tmd) or LaTeX (.tex) file to build it.'); return null; }
-  if (WEB || uri.scheme !== 'file') return opts.onSave ? null : needsDesktop(uri);
+  if (!canBuild(uri)) return opts.onSave ? null : needsDesktop(uri);
   const open = vscode.workspace.textDocuments.find((d) => d.uri.toString() === uri.toString());
   if (open && open.isDirty) await open.save();
   if (running) { running.cancel(); await running.done; }
@@ -772,6 +780,8 @@ async function pdfFor(uri) {
   uri = main;
   const next = sibling(uri, '.pdf');
   if (await exists(next)) return next;
+  // The build folder is on the local disk only where Build PDF runs.
+  if (!canBuild(uri)) return null;
   const p = build.plan({ tmdPath: uri.fsPath, outDir: cfg().get('build.outDir', '.texmark') });
   const inBuild = vscode.Uri.file(p.pdfPath);
   return (await exists(inBuild)) ? inBuild : null;
@@ -780,16 +790,18 @@ async function pdfFor(uri) {
 async function viewPdf(arg) {
   const uri = targetUri(arg);
   if (!uri) return null;
-  if (WEB || uri.scheme !== 'file') return needsDesktop(uri);
+  // A PDF next to the source opens anywhere, also in github.dev or a GitHub Repositories workspace.
   const pdf = await pdfFor(uri);
   if (!pdf) {
+    if (!canBuild(uri)) return needsDesktop(uri);
     const pick = await vscode.window.showInformationMessage('There is no PDF yet.', 'Build PDF');
     if (pick) return buildPdf(uri, { view: true });
     return null;
   }
   // A PDF viewer extension (LaTeX Workshop, vscode-pdf …) opens it in a tab; otherwise the system viewer.
   const viewers = ['James-Yu.latex-workshop', 'tomoki1207.pdf', 'mathematic.vscode-pdf', 'analytic-signal.preview-pdf'];
-  if (cfg().get('pdf.viewer', 'auto') === 'tab' || (cfg().get('pdf.viewer', 'auto') === 'auto' && viewers.some((id) => vscode.extensions.getExtension(id)))) {
+  // The system viewer can only open a file on this computer's disk.
+  if (pdf.scheme !== 'file' || WEB || cfg().get('pdf.viewer', 'auto') === 'tab' || (cfg().get('pdf.viewer', 'auto') === 'auto' && viewers.some((id) => vscode.extensions.getExtension(id)))) {
     return vscode.commands.executeCommand('vscode.open', pdf, vscode.ViewColumn.Beside);
   }
   return vscode.env.openExternal(pdf);
@@ -999,6 +1011,10 @@ function activate(context) {
   const texglass = () => vscode.commands.executeCommand('setContext', 'texmark.texglassInstalled', !!vscode.extensions.getExtension(TEXGLASS_ID));
   texglass();
   sub(vscode.extensions.onDidChange(texglass));
+  // Build PDF and View PDF in menus and keys where LaTeX can run: not in the
+  // browser's extension host (github.dev, vscode.dev), but yes in a browser
+  // Codespace, whose extensions run in the remote Node host.
+  vscode.commands.executeCommand('setContext', 'texmark.canBuild', !WEB);
   // Menus and keys for .tex files follow texmark.tex.support.
   const texCtx = () => vscode.commands.executeCommand('setContext', 'texmark.texActive', texActive());
   texCtx();

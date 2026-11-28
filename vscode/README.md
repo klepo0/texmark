@@ -125,9 +125,12 @@ Ctrl+I, Convert to .tex (the `.tex` file shows up as a change to commit), and
 the live preview through TeXglass, which runs in the browser too. The same
 goes for `.tex` files.
 
-Build PDF and View PDF run LaTeX on your computer, so they are not in the
-menus there; from the Command Palette they explain this and offer the preview
-or Convert to .tex instead.
+Build PDF runs LaTeX on your computer, so it is not in the menus there; from
+the Command Palette it explains this and offers the preview or Convert to .tex
+instead. View PDF still opens a PDF that is already next to the source file
+(`paper.pdf` beside `paper.tmd`). In a GitHub Codespace, even one opened in
+the browser, extensions run in the Codespace itself, so Build PDF works there
+when LaTeX is installed.
 
 ## Requirements
 

@@ -110,7 +110,7 @@
       "editor/title": [
         {
           "command": "texmark.build",
-          "when": "editorLangId == texmark && !isWeb || editorLangId == latex && texmark.texActive && !isWeb",
+          "when": "editorLangId == texmark && texmark.canBuild || editorLangId == latex && texmark.texActive && texmark.canBuild",
           "group": "navigation@1"
         },
         {
@@ -122,12 +122,12 @@
       "editor/context": [
         {
           "command": "texmark.build",
-          "when": "editorLangId == texmark && !isWeb || editorLangId == latex && texmark.texActive && !isWeb",
+          "when": "editorLangId == texmark && texmark.canBuild || editorLangId == latex && texmark.texActive && texmark.canBuild",
           "group": "texmark@1"
         },
         {
           "command": "texmark.viewPdf",
-          "when": "editorLangId == texmark && !isWeb || editorLangId == latex && texmark.texActive && !isWeb",
+          "when": "editorLangId == texmark && texmark.canBuild || editorLangId == latex && texmark.texActive && texmark.canBuild",
           "group": "texmark@2"
         },
         {
@@ -144,7 +144,7 @@
         },
         {
           "command": "texmark.build",
-          "when": "resourceExtname == .tmd && !isWeb || resourceExtname == .tex && texmark.texActive && !isWeb",
+          "when": "resourceExtname == .tmd && texmark.canBuild || resourceExtname == .tex && texmark.texActive && texmark.canBuild",
           "group": "texmark@2"
         }
       ],
@@ -180,13 +180,13 @@
         "command": "texmark.build",
         "key": "ctrl+alt+b",
         "mac": "cmd+alt+b",
-        "when": "editorTextFocus && editorLangId == texmark && !isWeb || editorTextFocus && editorLangId == latex && texmark.texActive && !isWeb"
+        "when": "editorTextFocus && editorLangId == texmark && texmark.canBuild || editorTextFocus && editorLangId == latex && texmark.texActive && texmark.canBuild"
       },
       {
         "command": "texmark.viewPdf",
         "key": "ctrl+alt+v",
         "mac": "cmd+alt+v",
-        "when": "editorTextFocus && editorLangId == texmark && !isWeb || editorTextFocus && editorLangId == latex && texmark.texActive && !isWeb"
+        "when": "editorTextFocus && editorLangId == texmark && texmark.canBuild || editorTextFocus && editorLangId == latex && texmark.texActive && texmark.canBuild"
       },
       {
         "command": "texmark.toggleBold",
@@ -441,7 +441,7 @@
   "capabilities": {
     "virtualWorkspaces": {
       "supported": "limited",
-      "description": "In github.dev, vscode.dev and other virtual workspaces, Build PDF and View PDF are not available: they need LaTeX installed on your computer. Editing, completion, checks, Convert to .tex and the TeXglass preview all work, in .tmd and .tex files."
+      "description": "In github.dev, vscode.dev and other virtual workspaces, Build PDF is not available (it needs LaTeX installed on your computer), and View PDF only opens a PDF already next to the source. Editing, completion, checks, Convert to .tex and the TeXglass preview all work, in .tmd and .tex files."
     }
   },
   "scripts": {

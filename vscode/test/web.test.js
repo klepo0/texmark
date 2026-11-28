@@ -19,14 +19,15 @@ test('the browser build bundles into one file that needs nothing from Node', () 
   assert.match(web, /TeXmark|toLatex|convert/);
 });
 
-test('Build PDF and View PDF are hidden in the browser, where there is no LaTeX', () => {
+test('Build PDF and View PDF are hidden where the extension runs in the browser, where there is no LaTeX', () => {
   const c = pkg.contributes;
   // They stay in the Command Palette, where they explain what they need.
   const menus = Object.entries(c.menus).filter(([k]) => k !== 'commandPalette').map(([, v]) => v);
   const all = [...menus.flat(), ...c.keybindings];
   for (const m of all) {
     if (m.command !== 'texmark.build' && m.command !== 'texmark.viewPdf') continue;
-    assert.match(m.when, /!isWeb/, JSON.stringify(m));
+    assert.match(m.when, /texmark\.canBuild/, JSON.stringify(m));
+    assert.doesNotMatch(m.when, /isWeb/, 'isWeb is also true in a browser Codespace, where building works');
   }
   assert.strictEqual(pkg.capabilities.virtualWorkspaces.supported, 'limited');
 });
@@ -34,5 +35,7 @@ test('Build PDF and View PDF are hidden in the browser, where there is no LaTeX'
 test('the extension says Build PDF needs the desktop in the browser build', () => {
   const ext = fs.readFileSync(path.join(root, 'extension.js'), 'utf8');
   assert.match(ext, /typeof TEXMARK_WEB !== 'undefined'/);
-  assert.match(ext, /if \(WEB \|\| uri\.scheme !== 'file'\) return opts\.onSave \? null : needsDesktop\(uri\)/);
+  assert.match(ext, /const canBuild = \(uri\) => !WEB && !!uri && uri\.scheme === 'file'/);
+  assert.match(ext, /if \(!canBuild\(uri\)\) return opts\.onSave \? null : needsDesktop\(uri\)/);
+  assert.match(ext, /setContext', 'texmark\.canBuild', !WEB/);
 });
