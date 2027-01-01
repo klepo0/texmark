@@ -17,6 +17,9 @@
   features. New setting `texmark.markdown.support` (`auto`, `on`, `off`).
 - The extension now also starts with the window, so Build PDF is in the
   Explorer menu before a `.tmd` file has been opened.
+- Fixed: Markdown after the first `\[…\]` or `\(…\)` (headings, emphasis,
+  lists, theorem blocks) was left as literal text in Convert to .tex and
+  Build PDF.
 
 ## 0.1.1
 
