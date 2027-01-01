@@ -206,3 +206,18 @@ test('sourceRange gives whole source lines', () => {
   const t = r.latex.indexOf('Some');
   assert.deepEqual(r.sourceRange(t, t + 4), [src.indexOf('Some'), src.length]);
 });
+
+test('Markdown after \\[…\\] and \\(…\\) is still converted', () => {
+  assert.equal(body('\\[ x \\]\n\n## After'), '\\[ x \\]\n\n\\subsection{After}');
+  assert.equal(body('\\( x \\)\n\n## After'), '\\( x \\)\n\n\\subsection{After}');
+  assert.equal(body('$$ x $$\n\n## After'), '\\[ x \\]\n\n\\subsection{After}');
+  assert.equal(body('\\[\n  a = b\n\\]\n# After *this*'), '\\[\n  a = b\n\\]\n\\section{After \\emph{this}}');
+  assert.equal(body('\\(\n  a\n\\) and *b*'), '\\(\n  a\n\\) and \\emph{b}');
+});
+
+test('\\\\[2pt] inside display maths neither opens nor closes maths', () => {
+  assert.equal(
+    body('\\[\n\\begin{aligned} a &= b \\\\[2pt] c &= d \\end{aligned}\n\\]\n## After'),
+    '\\[\n\\begin{aligned} a &= b \\\\[2pt] c &= d \\end{aligned}\n\\]\n\\subsection{After}');
+  assert.equal(body('\\( a \\\\[2pt] b \\) *c*'), '\\( a \\\\[2pt] b \\) \\emph{c}');
+});
